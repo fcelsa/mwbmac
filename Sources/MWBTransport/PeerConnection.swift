@@ -129,7 +129,7 @@ final class PeerConnection {
                 self.close(.network("network error: \(error)"))
             case .waiting(let error):
                 // Host irraggiungibile o porta chiusa: ci pensa la sessione a riprovare.
-                self.close(.network("in attesa: \(error)"))
+                self.close(.network("waiting: \(error)"))
             case .cancelled:
                 self.close(.local)
             default:
@@ -155,7 +155,7 @@ final class PeerConnection {
             let cipher = try encryptor.process(packet.serialized(magic: context.magic))
             sendRaw(cipher)
         } catch {
-            close(.network("cifratura fallita: \(error)"))
+            close(.network("encryption failed: \(error)"))
         }
     }
 
@@ -197,13 +197,13 @@ final class PeerConnection {
             sendRaw(try stream.process(KeyDerivation.randomBytes(KeyDerivation.blockSize)))
             for _ in 0..<Handshake.repeatCount { send(challenge) }
         } catch {
-            close(.network("inizializzazione della cifratura fallita: \(error)"))
+            close(.network("encryption setup failed: \(error)"))
         }
     }
 
     private func sendRaw(_ bytes: [UInt8]) {
         connection.send(content: Data(bytes), completion: .contentProcessed { [weak self] error in
-            if let error { self?.close(.network("invio fallito: \(error)")) }
+            if let error { self?.close(.network("send failed: \(error)")) }
         })
     }
 
@@ -217,7 +217,7 @@ final class PeerConnection {
                 self.drain()
             }
             if let error {
-                self.close(.network("ricezione fallita: \(error)"))
+                self.close(.network("receive failed: \(error)"))
             } else if isComplete {
                 self.close(.network("closed by the peer"))
             } else if !self.isClosed {
@@ -282,7 +282,7 @@ final class PeerConnection {
                 cipherBuffer.removeAll(keepingCapacity: true)
             }
         } catch {
-            close(.network("decifratura fallita: \(error)"))
+            close(.network("decryption failed: \(error)"))
             return
         }
 

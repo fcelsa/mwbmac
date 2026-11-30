@@ -93,7 +93,7 @@ final class ClipboardTransfer {
             case .ready: self.didBecomeReady()
             case .failed(let error): self.finish(.failed("network error: \(error)"))
             case .waiting(let error): self.finish(.failed("connection failed: \(error)"))
-            case .cancelled: self.finish(.failed("annullata"))
+            case .cancelled: self.finish(.failed("cancelled"))
             default: break
             }
         }
@@ -111,7 +111,7 @@ final class ClipboardTransfer {
     }
 
     func cancel() {
-        finish(.failed("annullata"))
+        finish(.failed("cancelled"))
     }
 
     // MARK: Apertura e saluto
@@ -140,7 +140,7 @@ final class ClipboardTransfer {
             let greeting = ClipboardTransfer.greeting(type: type, localName: context.localName, localID: context.localID)
             try sendEncrypted(KeyDerivation.randomBytes(KeyDerivation.blockSize) + greeting)
         } catch {
-            finish(.failed("inizializzazione della cifratura fallita: \(error)"))
+            finish(.failed("encryption setup failed: \(error)"))
             return
         }
         receive()
@@ -207,7 +207,7 @@ final class ClipboardTransfer {
                             completion: .contentProcessed { [weak self] error in
                 guard let self else { return }
                 if let error {
-                    self.finish(.failed("invio fallito: \(error)"))
+                    self.finish(.failed("send failed: \(error)"))
                 } else {
                     self.lastActivity = Date()
                     self.pendingSent = total
@@ -216,7 +216,7 @@ final class ClipboardTransfer {
                 }
             })
         } catch {
-            finish(.failed("cifratura fallita: \(error)"))
+            finish(.failed("encryption failed: \(error)"))
         }
     }
 
@@ -229,7 +229,7 @@ final class ClipboardTransfer {
 
     private func sendRaw(_ bytes: [UInt8]) {
         connection.send(content: Data(bytes), completion: .contentProcessed { [weak self] error in
-            if let error { self?.finish(.failed("invio fallito: \(error)")) }
+            if let error { self?.finish(.failed("send failed: \(error)")) }
         })
     }
 
@@ -276,7 +276,7 @@ final class ClipboardTransfer {
                 cipherBuffer.removeAll(keepingCapacity: true)
             }
         } catch {
-            finish(.failed("decifratura fallita: \(error)"))
+            finish(.failed("decryption failed: \(error)"))
             return
         }
 
@@ -336,7 +336,7 @@ final class ClipboardTransfer {
                 context.log.debug("\(label): received \(body.count) of \(size) bytes, delivering anyway")
                 deliver(kind: kind)
             } else {
-                finish(.failed("trasferimento interrotto a \(body.count) byte su \(size)"))
+                finish(.failed("transfer interrupted at \(body.count) of \(size) bytes"))
             }
         case .sending:
             if pendingSent != nil { completeSend() } else { finish(.failed("closed by the peer while sending")) }

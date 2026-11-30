@@ -368,7 +368,7 @@ public final class Controller {
             log.info("Screen lock: shortcut \(lockSync.shortcut) sent to the other machines")
         }
         if fromRemote {
-            returnToLocal(reason: "blocco schermo", at: exitPosition)
+            returnToLocal(reason: "screen lock", at: exitPosition)
             lockMacSoon()
         }
     }
@@ -376,7 +376,7 @@ public final class Controller {
     private func lockMacAfterPC(_ machine: Session.Machine) {
         guard beginLock() else { return }
         log.info("Screen lock: \"\(machine.name)\" is locking, locking the Mac too")
-        returnToLocal(reason: "blocco schermo", at: exitPosition)
+        returnToLocal(reason: "screen lock", at: exitPosition)
         lockMacSoon()
     }
 
@@ -410,7 +410,7 @@ public final class Controller {
               beginLock() else { return }
         let name = session.connectedMachines.first { $0.id == packet.src }?.name ?? "PC"
         log.info("Screen lock: \"\(name)\" locked all machines")
-        returnToLocal(reason: "blocco schermo", at: exitPosition)
+        returnToLocal(reason: "screen lock", at: exitPosition)
         lockMacSoon()
     }
 
