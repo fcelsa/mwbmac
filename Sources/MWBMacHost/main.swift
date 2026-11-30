@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let symbol: String
         switch status {
         case .remote: symbol = "cursorarrow.rays"
+        case .controlled: symbol = "cursorarrow.click.2"
         case .connected: symbol = "cursorarrow"
         case .connecting: symbol = "cursorarrow.motionlines"
         case .disabled: symbol = "cursorarrow.slash"

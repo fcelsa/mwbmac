@@ -238,6 +238,16 @@ struct SettingsView: View {
             }
 
             Section {
+                optionToggle(L("Allow the PC to control this Mac"),
+                             detail: L("When the PC's pointer crosses its edge towards the Mac, the PC's mouse controls the Mac. The PC's keyboard is not supported yet."),
+                             isOn: $state.settings.acceptRemoteControl)
+            } header: {
+                Text(L("Control from the PC"))
+            } footer: {
+                note(L("The Mac's own keyboard and mouse always keep working. The emergency shortcut releases everything the PC is holding and refuses the PC until it switches to the Mac again."))
+            }
+
+            Section {
                 HStack {
                     Toggle("⌃", isOn: $state.settings.hotkey.control)
                     Toggle("⌥", isOn: $state.settings.hotkey.option)
@@ -358,7 +368,7 @@ struct SettingsView: View {
 
     private var statusColor: Color {
         switch model.status {
-        case .connected, .remote: return .green
+        case .connected, .remote, .controlled: return .green
         case .connecting: return .yellow
         case .disabled: return .gray
         default: return .red

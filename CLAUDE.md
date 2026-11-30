@@ -158,6 +158,13 @@ l'indirizzo viene dimenticato senza bloccare la sessione (non le si è inviato n
 menu mostra l'indirizzo numerico (`numericAddress(of:)`) al posto del nome solo quando i
 tentativi verso il nome falliscono o il nome configurato è già numerico.
 
+Controllo inverso (ramo `reverse-control`, `docs/controllo-inverso.md`): opzione
+`acceptRemoteControl`, spenta per default; spenta, `RemoteControlRules` restituisce sempre
+`.notHandled` e i pacchetti seguono il percorso di prima. Terzo stato `controlled` del
+`Controller`; `MouseInjector` inietta con il marcatore di `SystemLock`, quindi il tap non vede
+gli eventi iniettati. Il PC invia coordinate assolute per default e decide da solo il ritorno
+(`HideMouse`); a `HideMouse`, `ByeBye`, connessione persa, scorciatoia, stop si rilascia tutto.
+
 Mai provare la connessione al PC con una chiave sbagliata: dopo dieci pacchetti non
 validi PowerToys marca `InvalidKeyFound` e smette di aprire connessioni client.
 

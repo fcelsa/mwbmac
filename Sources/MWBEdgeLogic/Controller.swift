@@ -5,6 +5,8 @@
 // Stato locale: il tap osserva la posizione del cursore per il rilevamento del bordo.
 // Stato remoto: il tap sopprime tutto l'input, il cursore del Mac è bloccato e gli
 // eventi vengono inviati al PC (mouse relativo, click, rotella, tasti).
+// Stato controllato (opzione `acceptRemoteControl`, docs/controllo-inverso.md): il PC
+// controlla il Mac; il suo mouse viene iniettato e l'input locale resta attivo.
 // Tutto lo stato è confinato al thread principale.
 
 import CoreGraphics
@@ -17,6 +19,8 @@ public final class Controller {
     public enum State: Equatable {
         case local
         case remote(Session.Machine)
+        /// Il PC controlla il Mac.
+        case controlled(Session.Machine)
     }
 
     public private(set) var state: State = .local
@@ -40,6 +44,11 @@ public final class Controller {
     private var hadLocalInput = false
     private var awakeTimer: Timer?
     private let userActivity = UserActivity()
+    private let injector = MouseInjector()
+    /// Dopo la scorciatoia di emergenza in stato controllato il Mac rifiuta il mouse del PC
+    /// fino al prossimo passaggio esplicito (`MachineSwitched`).
+    private var remoteControlRefused = false
+    private var lastDirectInputDeclared: TimeInterval = -1_000
     private var lastFullScreenNotice: TimeInterval = -1_000
 
     /// `frmScreen.HelperTimer_Tick`: un `Awake` al minuto, se nel frattempo c'è stato input.
@@ -120,7 +129,8 @@ public final class Controller {
 
     /// Riporta l'input al Mac e smonta il tap. Da chiamare prima di uscire.
     public func stop() {
-        returnToLocal(reason: "arresto", at: exitPosition)
+        leaveControlled(reason: "stopping")
+        returnToLocal(reason: "stopping", at: exitPosition)
         awakeTimer?.invalidate()
         awakeTimer = nil
         userActivity.release()
@@ -143,12 +153,14 @@ public final class Controller {
         let isFreshKeyDown = type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) == 0
         // ⌃⌘Q, la scorciatoia di blocco del Mac, blocca anche il PC.
         if settings.syncLock, isFreshKeyDown, SystemLock.isLockShortcut(event) {
-            lockAll(fromRemote: state != .local)
+            lockAll(fromRemote: isRemote)
             // In locale l'evento prosegue e blocca il Mac; in remoto lo blocca `lockAll`.
-            return state == .local ? .pass : .suppress
+            return isRemote ? .suppress : .pass
         }
         switch state {
-        case .local:
+        case .local, .controlled:
+            // In stato controllato l'input fisico del Mac resta attivo; gli eventi iniettati
+            // non arrivano qui (marcatore), quindi il bordo lo controlla solo il mouse fisico.
             if type == .mouseMoved { observeEdge(event) }
             return .pass
         case .remote(let machine):
@@ -173,13 +185,25 @@ public final class Controller {
             && flags.contains(.maskShift) == hotkey.shift
     }
 
-    /// Cambio manuale (stessa azione della scorciatoia), per la voce di menu.
+    private var isRemote: Bool {
+        if case .remote = state { return true }
+        return false
+    }
+
+    /// Cambio manuale, per la voce di menu: passa al PC (anche quando è il PC a controllare
+    /// il Mac) o torna al Mac.
     public func toggleManually() {
+        leaveControlled(reason: "manual switch")
         toggle()
     }
 
     private func toggle() {
         switch state {
+        case .controlled(let machine):
+            // Emergenza mentre il PC controlla il Mac: si rilascia tutto e si rifiuta il
+            // mouse del PC finché non ripassa esplicitamente al Mac.
+            remoteControlRefused = true
+            leaveControlled(reason: "shortcut \(settings.hotkey.description); input from \"\(machine.name)\" refused until it switches again")
         case .local:
             let position = LocalCursor.position
             refreshDisplays(force: true)
@@ -230,6 +254,9 @@ public final class Controller {
     }
 
     private func enterRemote(fraction: Double, from position: CGPoint, viaHotkey: Bool) {
+        // Il mouse fisico del Mac supera il bordo mentre il PC controlla il Mac: il Mac
+        // riprende l'iniziativa e il PC, ricevendo il suo mouse, smette di controllare.
+        leaveControlled(reason: "the Mac's own mouse crossed the edge")
         guard case .local = state else { return }
         guard let machine = targetMachine() else {
             if viaHotkey { log.info("No PC connected: staying on the Mac") }
@@ -256,7 +283,9 @@ public final class Controller {
         onStateChange?(state)
     }
 
-    private func returnToLocal(reason: String, at point: CGPoint?) {
+    /// - Parameter notifyRemote: `false` quando è il PC a prendere il controllo del Mac: il
+    ///   PC è già il controllore e un `HideMouse` gli riporterebbe il cursore al centro.
+    private func returnToLocal(reason: String, at point: CGPoint?, notifyRemote: Bool = true) {
         guard case .remote(let machine) = state else { return }
         state = .local
         reconnectTimeout?.cancel()
@@ -266,7 +295,7 @@ public final class Controller {
         let released = translator.releaseAll()
         released.buttons.forEach { sendMouse($0, to: machine) }
         released.keys.forEach { sendKey($0, to: machine) }
-        session.send(Packet(type: .hideMouse, des: machine.id))
+        if notifyRemote { session.send(Packet(type: .hideMouse, des: machine.id)) }
 
         LocalCursor.release(at: point)
         detector.disarm()
@@ -410,6 +439,7 @@ public final class Controller {
               beginLock() else { return }
         let name = session.connectedMachines.first { $0.id == packet.src }?.name ?? "PC"
         log.info("Screen lock: \"\(name)\" locked all machines")
+        leaveControlled(reason: "screen lock")
         returnToLocal(reason: "screen lock", at: exitPosition)
         lockMacSoon()
     }
@@ -426,6 +456,7 @@ public final class Controller {
             userActivity.declare()
             return
         }
+        if handleRemoteControl(packet) { return }
         guard case .remote(let machine) = state, packet.src == machine.id else { return }
         switch packet.type {
         case .nextMachine:
@@ -445,11 +476,86 @@ public final class Controller {
         }
     }
 
+    // MARK: Controllo inverso (PC → Mac)
+
+    /// Vero se il pacchetto è stato gestito dal controllo inverso. Con l'opzione spenta
+    /// restituisce sempre `false` e tutto prosegue come prima.
+    private func handleRemoteControl(_ packet: Packet) -> Bool {
+        let mode: RemoteControlRules.Mode
+        switch state {
+        case .local: mode = .local
+        case .remote(let machine): mode = .remote(machine.id)
+        case .controlled(let machine): mode = .controlled(machine.id)
+        }
+        let action = RemoteControlRules.action(for: packet.type, src: packet.src, des: packet.des,
+                                               localID: settings.machineID, mode: mode,
+                                               refused: remoteControlRefused, enabled: settings.acceptRemoteControl)
+        switch action {
+        case .notHandled:
+            return false
+        case .drop:
+            return true
+        case .release:
+            leaveControlled(reason: packet.type == .hideMouse ? "the PC took its pointer back" : "the PC closed the session")
+            return true
+        case .takeControl:
+            // Solo macchine con una connessione fidata.
+            guard let machine = session.connectedMachines.first(where: { $0.id == packet.src }) else { return true }
+            if packet.type == .machineSwitched { remoteControlRefused = false }
+            enterControlled(by: machine)
+            if packet.type == .mouse { inject(packet.mouse) }
+            return true
+        case .inject:
+            inject(packet.mouse)
+            return true
+        }
+    }
+
+    private func enterControlled(by machine: Session.Machine) {
+        if case .controlled(let current) = state, current.id == machine.id { return }
+        leaveControlled(reason: "another machine took control")
+        // Il PC prende il controllo mentre il Mac lo controllava (qualcuno usa il mouse del
+        // PC): "l'ultimo che usa l'input vince", come PowerToys fra due PC.
+        returnToLocal(reason: "\"\(machine.name)\" took control", at: nil, notifyRemote: false)
+        state = .controlled(machine)
+        lastDirectInputDeclared = -1_000
+        refreshDisplays(force: true)
+        log.info("← \"\(machine.name)\" controls the Mac")
+        onStateChange?(state)
+    }
+
+    /// Esce dallo stato controllato rilasciando ciò che il PC teneva premuto.
+    private func leaveControlled(reason: String) {
+        guard case .controlled(let machine) = state else { return }
+        injector.releaseAll()
+        state = .local
+        detector.disarm()
+        log.info("→ \"\(machine.name)\" no longer controls the Mac (\(reason))")
+        onStateChange?(state)
+    }
+
+    private func inject(_ data: MouseData) {
+        // Gli eventi sintetici potrebbero non riaccendere uno schermo spento: si dichiara
+        // attività dell'utente all'ingresso e poi al massimo ogni 30 s.
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastDirectInputDeclared > 30 {
+            lastDirectInputDeclared = now
+            userActivity.declareDirectInput()
+        }
+        refreshDisplays(force: false)
+        injector.apply(data, displays: displays)
+    }
+
     /// Se il PC cade mentre si è in stato remoto l'input del Mac è soppresso: si attende
     /// la riconnessione per `reconnectGrace` secondi, poi si torna in locale. Nel frattempo
     /// l'input viene scartato (la sessione non ha a chi inviarlo), come fa PowerToys, e la
     /// scorciatoia di emergenza resta attiva.
     private func machineDisconnected(_ machine: Session.Machine) {
+        if case .controlled(let current) = state, current.id == machine.id {
+            // Il PC che si ricollega (cambio di desktop) riprende il controllo al primo Mouse.
+            leaveControlled(reason: "connection lost")
+            return
+        }
         guard case .remote(let current) = state, current.id == machine.id, reconnectTimeout == nil else { return }
         // Il processo del PC che subentra non conosce i tasti premuti finora: si azzera lo
         // stato, così i rilasci successivi non vengono inviati.

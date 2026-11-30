@@ -92,6 +92,10 @@ public struct Settings: Codable, Equatable, Sendable {
     /// Scorciatoia "blocca tutte le macchine" nella forma "Win+Ctrl+Alt+L"; deve essere la
     /// stessa impostata nel Mouse Without Borders del PC (predefinita di PowerToys).
     public var lockAllShortcut: String
+    /// Il PC può controllare il Mac (mouse; tastiera in una fase successiva) quando il suo
+    /// cursore supera il bordo verso il Mac. Spento: i pacchetti di input destinati al Mac
+    /// vengono scartati come prima. Vedi docs/controllo-inverso.md.
+    public var acceptRemoteControl: Bool
 
     public init() {
         remoteHost = ""
@@ -117,6 +121,7 @@ public struct Settings: Codable, Equatable, Sendable {
         shareClipboard = true
         syncLock = true
         lockAllShortcut = LockShortcut.powerToysDefault.description
+        acceptRemoteControl = false
     }
 
     /// Le chiavi assenti nel file prendono il valore predefinito, così le versioni
@@ -148,6 +153,7 @@ public struct Settings: Codable, Equatable, Sendable {
         shareClipboard = try c.decodeIfPresent(Bool.self, forKey: .shareClipboard) ?? shareClipboard
         syncLock = try c.decodeIfPresent(Bool.self, forKey: .syncLock) ?? syncLock
         lockAllShortcut = try c.decodeIfPresent(String.self, forKey: .lockAllShortcut) ?? lockAllShortcut
+        acceptRemoteControl = try c.decodeIfPresent(Bool.self, forKey: .acceptRemoteControl) ?? acceptRemoteControl
     }
 
     public var activeRange: ClosedRange<Double> {

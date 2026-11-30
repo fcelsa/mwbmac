@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: analisi con decisioni prese (§6), nessun codice scritto. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 implementato sul ramo `reverse-control` (mouse, modo assoluto e movimento relativo; senza `NextMachine` dal Mac né tastiera), da provare sul campo. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 

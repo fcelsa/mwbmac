@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
         case connecting
         case connected(String)
         case remote(String)
+        /// Il PC controlla il Mac.
+        case controlled(String)
 
         var text: String {
             switch self {
@@ -30,6 +32,7 @@ final class AppModel: ObservableObject {
             case .connecting: return L("Waiting for the PC…")
             case .connected(let name): return L("Connected to %@", name)
             case .remote(let name): return L("Controlling %@", name)
+            case .controlled(let name): return L("Controlled by %@", name)
             }
         }
     }
@@ -95,7 +98,7 @@ final class AppModel: ObservableObject {
 
     var canSwitchManually: Bool {
         switch status {
-        case .connected, .remote: return true
+        case .connected, .remote, .controlled: return true
         default: return false
         }
     }
@@ -234,6 +237,8 @@ final class AppModel: ObservableObject {
         // un indirizzo nelle impostazioni).
         if case .remote(let machine) = controller.state {
             status = .remote(session.numericAddress(of: machine.id) ?? machine.name)
+        } else if case .controlled(let machine) = controller.state {
+            status = .controlled(session.numericAddress(of: machine.id) ?? machine.name)
         } else if let machine = session.connectedMachines.first {
             status = .connected(session.numericAddress(of: machine.id) ?? machine.name)
         } else {

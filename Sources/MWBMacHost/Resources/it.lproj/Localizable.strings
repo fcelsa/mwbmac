@@ -130,3 +130,10 @@
 "Use the Mac's keyboard and mouse on a Windows PC with PowerToys Mouse Without Borders." = "Tastiera e mouse del Mac su un PC Windows con PowerToys Mouse Without Borders.";
 "Project page" = "Pagina del progetto";
 "MIT License. Not affiliated with Microsoft. PowerToys and Mouse Without Borders are trademarks of Microsoft Corporation." = "Licenza MIT. Non affiliato a Microsoft. PowerToys e Mouse Without Borders sono marchi di Microsoft Corporation.";
+
+/* Controllo dal PC */
+"Controlled by %@" = "Controllato da %@";
+"Control from the PC" = "Controllo dal PC";
+"Allow the PC to control this Mac" = "Consenti al PC di controllare questo Mac";
+"When the PC's pointer crosses its edge towards the Mac, the PC's mouse controls the Mac. The PC's keyboard is not supported yet." = "Quando il puntatore del PC supera il suo bordo verso il Mac, il mouse del PC controlla il Mac. La tastiera del PC non è ancora supportata.";
+"The Mac's own keyboard and mouse always keep working. The emergency shortcut releases everything the PC is holding and refuses the PC until it switches to the Mac again." = "Tastiera e mouse del Mac restano sempre attivi. La scorciatoia di emergenza rilascia tutto ciò che il PC tiene premuto e rifiuta il PC finché non ripassa al Mac.";

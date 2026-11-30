@@ -35,6 +35,13 @@ final class UserActivity {
                                          kIOPMUserActiveLocal, &assertion)
     }
 
+    /// Il PC controlla il Mac: è input dell'utente a tutti gli effetti, quindi riaccende
+    /// lo schermo anche se spento o bloccato (lo sblocco resta all'utente).
+    func declareDirectInput() {
+        IOPMAssertionDeclareUserActivity("mwbmac: input from the controlling PC" as CFString,
+                                         kIOPMUserActiveLocal, &assertion)
+    }
+
     func release() {
         if assertion != IOPMAssertionID(kIOPMNullAssertionID) {
             IOPMAssertionRelease(assertion)
