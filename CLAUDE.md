@@ -150,6 +150,14 @@ livello 0 dell'app in primo piano che copre il display, via `CGWindowListCopyWin
 `edgeSwitchModifier`; `keepOthersAwake` invia `Awake` ogni 60 s se c'è stato input, e un
 `Awake` ricevuto diventa `IOPMAssertionDeclareUserActivity` (non con schermo bloccato o spento).
 
+Nome del PC non risolto (visto sul campo: dopo un aggiornamento di Windows il DNS del router
+aveva perso il record): `Session` ricorda l'ultimo indirizzo da cui il PC configurato (stesso
+nome senza dominio) si è collegato con fiducia e, dopo un tentativo uscente fallito, alterna
+nome e quell'indirizzo. Se a quell'indirizzo risponde una macchina con un'altra chiave
+l'indirizzo viene dimenticato senza bloccare la sessione (non le si è inviato nulla). Il
+menu mostra l'indirizzo numerico (`numericAddress(of:)`) al posto del nome solo quando i
+tentativi verso il nome falliscono o il nome configurato è già numerico.
+
 Mai provare la connessione al PC con una chiave sbagliata: dopo dieci pacchetti non
 validi PowerToys marca `InvalidKeyFound` e smette di aprire connessioni client.
 

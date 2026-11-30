@@ -202,6 +202,11 @@ final class AppModel: ObservableObject {
         controller.onStateChange = { [weak self] _ in self?.refreshStatus() }
         controller.onMachinesChanged = { [weak self] _ in self?.refreshStatus() }
         controller.onInvalidKey = { [weak self] in self?.status = .invalidKey }
+        // La strada della connessione (nome o indirizzo numerico) cambia anche senza
+        // macchine nuove o perse.
+        session.onConnectionsChanged = { [weak self] in
+            DispatchQueue.main.async { self?.refreshStatus() }
+        }
         do {
             try controller.start()
         } catch {
@@ -224,10 +229,13 @@ final class AppModel: ObservableObject {
 
     private func refreshStatus() {
         guard let controller, let session, status != .invalidKey else { return }
+        // Nome della macchina quando il nome configurato si risolve; altrimenti l'indirizzo
+        // numerico, segno che la rete non risolve il nome del PC (o che è stato scritto
+        // un indirizzo nelle impostazioni).
         if case .remote(let machine) = controller.state {
-            status = .remote(machine.name)
+            status = .remote(session.numericAddress(of: machine.id) ?? machine.name)
         } else if let machine = session.connectedMachines.first {
-            status = .connected(machine.name)
+            status = .connected(session.numericAddress(of: machine.id) ?? machine.name)
         } else {
             status = .connecting
         }

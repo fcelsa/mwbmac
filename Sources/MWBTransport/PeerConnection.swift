@@ -52,6 +52,9 @@ final class PeerConnection {
 
     let connection: NWConnection
     let isOutgoing: Bool
+    /// Connessione uscente verso l'ultimo indirizzo noto del PC invece che verso il nome
+    /// configurato (il nome non si risolveva).
+    var usesFallbackAddress = false
     let label: String
     private let context: Context
     private let queue: DispatchQueue

@@ -54,6 +54,9 @@ public final class Session: @unchecked Sendable {
     public var onInvalidKey: (() -> Void)?
     /// Appunti ricevuti da un'altra macchina (in linea o dal canale appunti).
     public var onClipboardReceived: ((ClipboardPayload, Machine) -> Void)?
+    /// Cambiano le connessioni fidate (anche senza macchine nuove o perse), quindi
+    /// potenzialmente `numericAddress(of:)`.
+    public var onConnectionsChanged: (() -> Void)?
 
     public let log: Log
     private let configuration: Configuration
@@ -72,6 +75,14 @@ public final class Session: @unchecked Sendable {
     /// Dopo un flusso illeggibile non si riprova: una raffica di tentativi con la
     /// chiave sbagliata fa scattare le protezioni di PowerToys (`InvalidKeyFound`).
     private var invalidKeyLatched = false
+    /// Ultimo indirizzo da cui il PC configurato si è collegato con successo. Se il nome
+    /// configurato smette di risolversi (DNS della rete che perde il record), i tentativi
+    /// uscenti si alternano fra nome e questo indirizzo.
+    private var lastKnownAddress: NWEndpoint.Host?
+    private var nextAttemptUsesAddress = false
+    /// L'ultimo tentativo uscente verso il nome configurato non è arrivato alla fiducia
+    /// (nome non risolto, PC irraggiungibile per nome).
+    private var nameAttemptsFailing = false
 
     // Appunti
     private var clipboardListener: NWListener?
@@ -90,6 +101,7 @@ public final class Session: @unchecked Sendable {
 
     private let stateLock = NSLock()
     private var connectedSnapshot: [Machine] = []
+    private var addressSnapshot: [UInt32: String] = [:]
 
     /// Macchine già viste in questo processo: solo la prima connessione con ciascuna va nel
     /// log normale, le riconnessioni (stop, cambio di desktop sul PC) solo in modo verboso.
@@ -120,6 +132,16 @@ public final class Session: @unchecked Sendable {
         stateLock.lock()
         defer { stateLock.unlock() }
         return connectedSnapshot
+    }
+
+    /// Indirizzo numerico con cui la macchina è raggiungibile quando non c'è una
+    /// connessione uscente fidata verso il nome configurato: connessione verso l'ultimo
+    /// indirizzo noto, solo connessioni entranti, oppure nome configurato già numerico.
+    /// `nil` quando il nome si risolve: tutto in ordine.
+    public func numericAddress(of machineID: UInt32) -> String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return addressSnapshot[machineID]
     }
 
     public func start() {
@@ -158,6 +180,7 @@ public final class Session: @unchecked Sendable {
             onPacket = nil
             onInvalidKey = nil
             onClipboardReceived = nil
+            onConnectionsChanged = nil
             let closing = peers
             // Lascia a Network.framework il tempo di svuotare il buffer di invio.
             queue.asyncAfter(deadline: .now() + 0.2) {
@@ -234,9 +257,32 @@ public final class Session: @unchecked Sendable {
         guard Date().timeIntervalSince(lastConnectAttempt) >= configuration.reconnectInterval else { return }
         guard let port = NWEndpoint.Port(rawValue: configuration.basePort + 1) else { return }
         lastConnectAttempt = Date()
+        if nextAttemptUsesAddress, let address = lastKnownAddress {
+            log.debug("Connecting to \(address):\(port) (last known address of \(host))…")
+            let connection = NWConnection(host: address, port: port, using: Session.tcpParameters())
+            adopt(connection, isOutgoing: true, usesFallbackAddress: true)
+            return
+        }
         log.debug("Connecting to \(host):\(port)…")
         let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: Session.tcpParameters())
         adopt(connection, isOutgoing: true)
+    }
+
+    /// Il nome configurato è già un indirizzo numerico.
+    private var configuredHostIsNumeric: Bool {
+        guard let host = configuration.remoteHost else { return false }
+        return Session.isNumeric(host)
+    }
+
+    static func isNumeric(_ host: String) -> Bool {
+        IPv4Address(host) != nil || IPv6Address(host) != nil
+    }
+
+    /// La macchina è il PC configurato: stesso nome, senza il dominio.
+    private func isConfiguredPC(_ name: String) -> Bool {
+        guard let host = configuration.remoteHost, !configuredHostIsNumeric,
+              let short = host.split(separator: ".").first else { return false }
+        return short.lowercased() == name.lowercased()
     }
 
     private static func tcpParameters() -> NWParameters {
@@ -248,8 +294,9 @@ public final class Session: @unchecked Sendable {
         return parameters
     }
 
-    private func adopt(_ connection: NWConnection, isOutgoing: Bool) {
+    private func adopt(_ connection: NWConnection, isOutgoing: Bool, usesFallbackAddress: Bool = false) {
         let peer = PeerConnection(connection: connection, isOutgoing: isOutgoing, context: context, queue: queue)
+        peer.usesFallbackAddress = usesFallbackAddress
         peer.onTrusted = { [weak self] peer in self?.peerTrusted(peer) }
         peer.onPacket = { [weak self] packet, peer in self?.received(packet, from: peer) }
         peer.onClosed = { [weak self] peer, reason in self?.peerClosed(peer, reason) }
@@ -270,6 +317,14 @@ public final class Session: @unchecked Sendable {
         let isNew = pool[machine.id] == nil
         pool[machine.id] = machine
         log.debug("\(peer.label): trusted, machine \"\(machine.name)\" id \(machine.id)")
+        if isConfiguredPC(machine.name), let address = peer.remoteHost, lastKnownAddress != address {
+            lastKnownAddress = address
+            log.debug("Last known address of \"\(machine.name)\": \(address)")
+        }
+        if peer.isOutgoing && !peer.usesFallbackAddress {
+            nextAttemptUsesAddress = false
+            nameAttemptsFailing = false
+        }
         refreshSnapshot()
         // Come `Common.SendHeartBeat(initial: true)` dopo la fiducia.
         sendHeartbeat()
@@ -285,7 +340,22 @@ public final class Session: @unchecked Sendable {
 
     private func peerClosed(_ peer: PeerConnection, _ reason: PeerConnection.CloseReason) {
         peers.removeAll { $0 === peer }
-        if case .invalidKey = reason {
+        if peer.isOutgoing && !peer.isTrusted && lastKnownAddress != nil {
+            // Tentativo fallito: il prossimo prova l'altra strada (nome o ultimo indirizzo).
+            nextAttemptUsesAddress = !peer.usesFallbackAddress
+        }
+        if peer.isOutgoing && !peer.isTrusted && !peer.usesFallbackAddress && !nameAttemptsFailing {
+            nameAttemptsFailing = true
+            refreshSnapshot()
+        }
+        if case .invalidKey = reason, peer.usesFallbackAddress {
+            // All'ultimo indirizzo noto risponde una macchina con un'altra chiave: non è
+            // più il PC. Nessun blocco della sessione (non le è stato inviato nulla), solo
+            // niente più tentativi verso quell'indirizzo.
+            log.info("\(peer.label): \(reason); the last known address is no longer the PC")
+            lastKnownAddress = nil
+            nextAttemptUsesAddress = false
+        } else if case .invalidKey = reason {
             if !invalidKeyLatched {
                 log.error("\(peer.label): \(reason). Not retrying: fix the key with `mwbmac set-key` (or in Settings) and restart.")
             }
@@ -300,14 +370,44 @@ public final class Session: @unchecked Sendable {
             refreshSnapshot()
             log.info("Connection with \"\(machine.name)\" lost")
             onMachineDisconnected?(machine)
+        } else {
+            refreshSnapshot()
         }
     }
 
     private func refreshSnapshot() {
         let machines = pool.values.sorted { $0.id < $1.id }
+        var addresses: [UInt32: String] = [:]
+        for machine in machines {
+            let trusted = peers.filter { $0.isTrusted && !$0.isClosed && $0.remoteID == machine.id }
+            let byName = trusted.contains { $0.isOutgoing && !$0.usesFallbackAddress } && !configuredHostIsNumeric
+            // Dopo un cambio di desktop del PC la connessione entrante torna prima di quella
+            // uscente: l'indirizzo si mostra solo se i tentativi verso il nome falliscono.
+            guard !byName, nameAttemptsFailing || configuredHostIsNumeric else { continue }
+            // Preferibilmente IPv4, più leggibile.
+            let hosts = trusted.compactMap(\.remoteHost)
+            let host = hosts.first { if case .ipv4 = $0 { return true } else { return false } } ?? hosts.first
+            if let host { addresses[machine.id] = Session.display(host) }
+        }
         stateLock.lock()
         connectedSnapshot = machines
+        addressSnapshot = addresses
         stateLock.unlock()
+        onConnectionsChanged?()
+    }
+
+    /// Per i test: c'è una connessione uscente fidata, e se verso l'ultimo indirizzo noto.
+    var trustedOutgoing: (exists: Bool, viaFallback: Bool) {
+        queue.sync {
+            let outgoing = peers.filter { $0.isOutgoing && $0.isTrusted && !$0.isClosed }
+            return (!outgoing.isEmpty, outgoing.contains { $0.usesFallbackAddress })
+        }
+    }
+
+    /// Indirizzo senza l'interfaccia (`%en0`) degli indirizzi IPv6 locali.
+    static func display(_ host: NWEndpoint.Host) -> String {
+        let text = "\(host)"
+        return text.split(separator: "%").first.map(String.init) ?? text
     }
 
     // MARK: Appunti

@@ -215,6 +215,10 @@ Quit the app before using `probe` or `run`: they use the same port and machine i
 
 Common problems:
 
+- **The menu shows an IP address instead of the PC's name** ("Connected to
+  192.168.1.20"): the Mac can't resolve the PC's name and is using the last address the PC
+  connected from. It works, but fix the network: give the PC a fixed address registered in
+  the router's DNS, or write `name.local` or the IP address in Settings.
 - **Waiting for the PC… forever**: check the PC name, the firewall (15100–15101) and that
   the Mac's name is in the PC's device layout and resolvable from the PC.
 - **Security key doesn't match the PC**: enter it again in Settings, then restart
@@ -464,6 +468,10 @@ chiudere l'app: usano la stessa porta e lo stesso MachineId.
 
 Problemi frequenti:
 
+- **Il menu mostra un indirizzo IP invece del nome del PC** ("Connesso a 192.168.1.20"):
+  il Mac non risolve il nome del PC e usa l'ultimo indirizzo da cui il PC si è collegato.
+  Funziona, ma va sistemata la rete: indirizzo fisso del PC registrato nel DNS del router,
+  oppure `nome.local` o l'indirizzo IP nelle impostazioni.
 - **"In attesa del PC…" senza fine**: controllare nome del PC, firewall (15100–15101) e
   che il nome del Mac sia nella disposizione del PC e risolvibile dal PC.
 - **"Security key diversa da quella del PC"**: reinserirla nelle impostazioni, poi
