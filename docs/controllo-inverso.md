@@ -68,6 +68,30 @@ lo attiva sul PC e il Mac non invia `NextMachine`, il cursore resta sul Mac e l'
   modificatori dalle impostazioni (es. Ctrl del PC → ⌘ del Mac). AltGr arriva da Windows come
   `VK_LCONTROL` + `VK_RMENU`: il Ctrl fittizio va scartato e `VK_RMENU` diventa ⌥ destro.
 
+### 2.4 Osservazioni di campo (30/11, PowerToys attuale, `mwbmac probe --log-protocol`)
+
+Confermato quanto sopra, con questi dettagli:
+
+- **Ingresso**: `Hi` (tipo 2, `Id` 0) e subito `MachineSwitched`, poi il primo `Mouse`
+  **sempre assoluto** con il punto di arrivo (x = 34 su 65535, cioè il bordo sinistro del Mac),
+  anche in modo relativo. Il PC invia ogni pacchetto su entrambe le connessioni (la
+  deduplica per `Id` della sessione li scarta).
+- **Modo assoluto**: un `Mouse` ogni 8 ms circa. I clic portano la posizione corrente; il
+  doppio clic sono due coppie giù/su a circa 100 ms; il trascinamento è giù, `WM_MOUSEMOVE`,
+  su. Rotella: ±120 per scatto. Ritorno: ultimo `Mouse` con x vicino a 0, poi `HideMouse`.
+- **Modo relativo**: dopo il primo pacchetto assoluto solo delta (al massimo 72 px per
+  pacchetto nella prova); clic e rotella con x = y = 100000, cioè "nessuno spostamento".
+- **Tastiera**:
+  - la **ripetizione automatica** arriva come una serie di "giù" dello stesso tasto senza "su"
+    (anche per i modificatori tenuti premuti): i modificatori ripetuti vanno ignorati, gli
+    altri tasti iniettati come ripetizioni;
+  - **AltGr** arriva come `VK_LCONTROL` + `VK_RMENU` con il flag `LLKHF_ALTDOWN` (0x20) e
+    `EXTENDED` su `VK_RMENU`; il tasto premuto con AltGr porta anch'esso 0x20;
+  - **scorciatoia di PowerToys per tornare al PC** (Ctrl+Alt+F1): il Mac riceve i "giù" di
+    Ctrl e Alt ma **non i "su"** né il tasto F, che il PC intercetta; subito dopo arriva
+    `HideMouse`. Senza il rilascio su `HideMouse` il Mac resterebbe con ⌃⌥ premuti: il caso
+    concreto che giustifica il paracadute di §4.2.
+
 ## 3. Cosa serve sul Mac
 
 1. **Terzo stato del `Controller`**: oggi `local` e `remote(PC)`; si aggiunge
