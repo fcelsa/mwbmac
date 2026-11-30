@@ -122,6 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = L("MWB Mac Host Settings")
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
+            // Si apre nello Space corrente invece di riportare l'utente a quello in cui è
+            // stata aperta la prima volta (la finestra viene riusata, non ricreata).
+            window.collectionBehavior.insert(.moveToActiveSpace)
             window.center()
             settingsWindow = window
         }
@@ -135,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.title = L("About MWB Mac Host")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)
             window.center()
             aboutWindow = window
         }
