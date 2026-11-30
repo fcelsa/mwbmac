@@ -1,0 +1,180 @@
+# Analisi: controllo inverso (PC → Mac)
+
+Stato: analisi con decisioni prese (§6), nessun codice scritto. Fonte: sorgente PowerToys in `reference/` (righe citate
+da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
+`Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
+
+## 1. Cosa succede oggi
+
+Il PC ha il Mac nella sua matrice (a destra del PC, coerente con `edge = left` sul Mac).
+Quando il cursore del PC supera il bordo destro, PowerToys **passa comunque al Mac**: l'unica
+condizione è che la connessione con il Mac sia attiva (`PrepareToSwitchToMachine`,
+`Common.IsConnectedTo`). Invia `MachineSwitched` al Mac e da lì in poi `Mouse` e `Keyboard`
+con `Des` = MachineId del Mac.
+
+Il `Controller` del Mac oggi usa dei pacchetti in arrivo solo `NextMachine`/`ByeBye` (in
+stato remoto), `Awake` e i tasti della scorciatoia di blocco; mouse e tastiera destinati al
+Mac vengono **scartati**. Effetto visibile: il cursore del PC "sparisce" oltre il bordo e la
+tastiera del PC non scrive da nessuna parte finché l'utente non torna indietro con il mouse.
+
+Il controllo inverso non richiede quindi di cambiare nulla sul PC: manca solo la parte
+ricevente sul Mac.
+
+## 2. Il protocollo dal lato della macchina controllata
+
+### 2.1 Due modi del mouse, scelti dal PC
+
+PowerToys ha l'opzione "Move mouse relatively" (`MoveMouseRelatively`, **disattivata** per
+default). Il modo decide chi rileva il bordo di ritorno.
+
+| | Assoluto (predefinito) | Relativo |
+|---|---|---|
+| Coordinate in `Mouse` | 0…65535, normalizzate dallo schermo principale del PC | dx/dy ± 100000 (stesso marcatore che usa già il Mac) |
+| Mappatura sul ricevente | 0…65535 sull'**intero desktop** (tutti i monitor, `SendMouse` usa `DesktopBounds`) | movimento relativo del cursore |
+| Chi decide il ritorno | **il PC** (controllore): segue il cursore virtuale e, quando supera il bordo del Mac, torna a sé | **il Mac** (controllato): quando il cursore iniettato supera il suo bordo invia `NextMachine` al PC |
+| Cosa riceve il Mac al ritorno | `HideMouse` | niente: è il Mac a inviare `NextMachine` |
+
+`NextMachine` inviato dal controllato (`Common.SendNextMachine`): `Des` = macchina
+controllore, `WheelDelta` = macchina successiva (il PC stesso), `X`/`Y` = punto di arrivo
+0…65535 calcolato sul desktop del controllato (`ConvertToUniversalValue`, `desktopBounds`),
+al massimo uno ogni 100 ms. È il simmetrico di quello che il Mac già riceve oggi.
+
+Il modo assoluto è il più semplice per il Mac (nessun rilevamento del bordo da parte sua),
+ed è quello che troverà quasi ogni utente. Il relativo va comunque supportato: se l'utente
+lo attiva sul PC e il Mac non invia `NextMachine`, il cursore resta sul Mac e l'unica uscita
+è la scorciatoia di PowerToys sul PC.
+
+### 2.2 Sequenza di un passaggio PC → Mac → PC
+
+1. Il cursore del PC tocca il bordo verso il Mac. Il PC invia `MachineSwitched` al Mac
+   (servirebbe anche a ritirare appunti grandi; mwbmac li ritira già appena annunciati).
+2. `Mouse` con `Des` = Mac. Al primo `Mouse` ricevuto, PowerToys (`Receiver.cs`) imposta la
+   propria destinazione su se stesso: **chi riceve input smette di controllare altri**.
+3. `Keyboard` con `Des` = Mac: `wVk` + flag `LLKHF` (`UP = 0x80`, `EXTENDED = 0x01`).
+4. Ritorno: modo assoluto → il PC invia `HideMouse` al Mac e riprende il proprio cursore;
+   modo relativo → il Mac invia `NextMachine`.
+5. A `HideMouse` il ricevente rilascia i modificatori premuti (`ReleaseAllKeys`: Shift, Ctrl,
+   Alt, Win, destri e sinistri) e parcheggia il cursore.
+
+### 2.3 Pulsanti, rotella, tastiera
+
+- `dwFlags` porta il messaggio Windows: `WM_LBUTTONDOWN/UP`, `WM_RBUTTON…`, `WM_MBUTTON…`,
+  `WM_XBUTTON…` (pulsanti 4/5), `WM_MOUSEWHEEL`/`WM_MOUSEHWHEEL` con `WheelDelta` in multipli
+  di 120. I clic arrivano senza posizione propria: valgono nel punto corrente.
+- Niente conteggio dei clic: il doppio clic va ricostruito sul Mac (intervallo e distanza di
+  sistema) e il trascinamento va generato come `leftMouseDragged` mentre il pulsante è giù.
+- Tastiera: virtual-key Windows, non caratteri. Serve la mappa inversa di `KeyMap`
+  (VK → keycode macOS), con i layout `it`/`us` già gestiti e la mappatura inversa dei
+  modificatori dalle impostazioni (es. Ctrl del PC → ⌘ del Mac). AltGr arriva da Windows come
+  `VK_LCONTROL` + `VK_RMENU`: il Ctrl fittizio va scartato e `VK_RMENU` diventa ⌥ destro.
+
+## 3. Cosa serve sul Mac
+
+1. **Terzo stato del `Controller`**: oggi `local` e `remote(PC)`; si aggiunge
+   `controlled(PC)`, in cui l'input fisico del Mac resta attivo e quello del PC viene
+   iniettato.
+2. **Iniezione** con `CGEvent.post(tap: .cghidEventTap)`, tutti gli eventi marcati in
+   `eventSourceUserData` come già fa `LockSync`. Il tap del Mac li lascia passare senza
+   rilevare il bordo e senza inoltrarli: senza questo marcatore il cursore iniettato che
+   tocca il bordo sinistro farebbe passare il Mac al PC.
+3. **Mappatura 0…65535 → desktop del Mac**: unione dei display in coordinate globali, come fa
+   `SendMouse`; un punto in una zona vuota di un desktop irregolare va riportato sul display
+   più vicino.
+4. **Rilevamento del bordo in modo relativo** con `EdgeDetector`, sul bordo configurato
+   (PC a sinistra): invio di `NextMachine` con il punto di arrivo.
+5. **Tabella inversa della tastiera** e sintesi dei modificatori (`CGEventFlags`).
+6. **Registro di ciò che è premuto** (tasti, modificatori, pulsanti) per poterlo rilasciare
+   in ogni via d'uscita.
+7. **Interfaccia**: opzione nelle impostazioni, stato nel menu ("Controllato da nome-del-pc").
+
+Permessi: Accessibilità basta per `CGEvent.post` (già richiesto). Nessuna modifica al
+protocollo, alla cifratura o al trasporto.
+
+## 4. Conflitti, paracadute e regressioni
+
+### 4.1 Regola dei conflitti: "l'ultimo che usa l'input vince", come PowerToys
+
+| Situazione | Comportamento proposto |
+|---|---|
+| Il Mac controlla il PC e arriva `Mouse` per il Mac (qualcuno usa il mouse fisico del PC) | Il Mac torna in locale, rilascia i tasti inviati al PC, passa a `controlled`. È ciò che fa PowerToys fra due PC. |
+| Il PC controlla il Mac e l'utente muove il mouse fisico del Mac | Il cursore si muove normalmente (l'input locale non è mai soppresso in `controlled`). Se il mouse fisico supera il bordo verso il PC, il Mac diventa host come oggi e il PC, ricevendo `Mouse`, smette di controllare. |
+| Arrivano `Mouse`/`Keyboard` per il Mac mentre il Mac non è in `controlled` e non c'è stato `MachineSwitched` | Si entra in `controlled` (PowerToys fa lo stesso al primo `Mouse`). |
+
+### 4.2 Paracadute (nessun computer deve restare incontrollabile)
+
+- **Input fisico del Mac sempre attivo** in `controlled`: il Mac non resta mai senza
+  tastiera e mouse propri, a differenza dello stato `remote`.
+- **Rilascio di tutto ciò che è premuto** su: `HideMouse`, `NextMachine` inviato, `ByeBye`,
+  connessione persa, nessun pacchetto dal PC per alcuni secondi con tasti giù, scorciatoia di
+  emergenza, stop del Mac, uscita dall'app, disattivazione dell'opzione. Un ⌘ o un clic
+  "incollato" sul Mac è il rischio più concreto e va escluso con i test.
+- **Scorciatoia di emergenza sul Mac** (⌃⌥⌘Esc) in `controlled`: rilascia tutto e ignora
+  l'input del PC fino al prossimo passaggio esplicito (§6).
+- **Sul PC**: PowerToys ha le sue scorciatoie per tornare a una macchina (Ctrl+Alt+F1…F4,
+  configurabili) che il PC gestisce localmente, prima di inviare: l'utente del PC ha sempre
+  un'uscita, anche se il Mac non rispondesse.
+- **Opzione disattivata per default**: con l'opzione spenta il comportamento è identico a
+  quello di oggi, riga per riga (stesso ramo di codice che scarta i pacchetti).
+- **Schermata di blocco del Mac**: l'input del PC è accettato, sblocco compreso se macOS lo
+  consente (§6).
+
+### 4.3 Rischi di regressione e come si evitano
+
+| Rischio | Contromisura |
+|---|---|
+| Eventi iniettati visti dal tap come input locale (passaggio involontario al PC, eco verso il PC) | marcatore in `eventSourceUserData`, test unitario sul filtro del tap |
+| Stato `remote` attuale toccato dalle modifiche | il nuovo stato vive in un componente separato (`RemoteInjector`); il `Controller` cambia solo nello smistamento dei pacchetti e nelle transizioni, coperte da test |
+| Cursore locale bloccato/nascosto (`LocalCursor`) lasciato in uno stato sbagliato fra `remote` e `controlled` | transizione `remote → controlled` che passa sempre da `returnToLocal` |
+| Scorciatoia di blocco del PC eseguita due volte (iniettata come tasti e riconosciuta da `LockSync`) | i tasti a `ALL` restano a `LockSync`, si iniettano solo quelli con `Des` = Mac |
+| Rotella con verso invertito ("scorrimento naturale") | da verificare sul campo: macOS può applicare o no la preferenza agli eventi sintetici |
+
+## 5. Limiti noti di macOS (da verificare sul campo)
+
+- **Finestra di login** (dopo riavvio o logout): nessun processo utente può iniettare; il Mac
+  non è controllabile, come accade con qualsiasi software di questo tipo.
+- **Schermata di blocco e campi password** (Secure Event Input): gli eventi sintetici
+  potrebbero essere ignorati; va provato, ed è legato alla scelta di §6.
+- **Doppio clic, trascinamento, menu contestuale**: dipendono dalla ricostruzione corretta di
+  `clickState` e degli eventi `…Dragged`.
+- **Tasti speciali del Mac** (Mission Control, Launchpad, luminosità): non hanno un VK
+  equivalente; fuori perimetro per ora, come deciso.
+
+## 6. Decisioni prese
+
+1. **Schermo del Mac bloccato: lo sblocco dal PC è consentito**, per coerenza con il controllo
+   della schermata di blocco di Windows (la garanzia è la stessa: chiave condivisa e stessa
+   rete). In questa fase si punta alla schermata di blocco della sessione (blocco,
+   salvaschermo con password), dove l'app è in esecuzione; se macOS scarta i tasti sintetici
+   nel campo password (Secure Event Input) il limite viene documentato. Lo sblocco automatico
+   con Apple Watch resta indipendente. La **finestra di login** (dopo riavvio o logout)
+   richiederebbe un componente separato installato con privilegi di amministratore: fuori da
+   questa fase, eventuale analisi a parte. L'avvio con FileVault non è raggiungibile da nessun
+   software.
+2. **Scorciatoia di emergenza in `controlled`**: rilascia tutto ciò che è premuto e il Mac
+   **rifiuta l'input del PC fino al prossimo passaggio esplicito** (nuovo `MachineSwitched`).
+3. **Opzione spenta**: comportamento attuale, i pacchetti di input destinati al Mac vengono
+   scartati.
+4. **Entrambi i modi del mouse**, prima l'assoluto poi il relativo. Risoluzioni diverse: in
+   modo assoluto le coordinate normalizzate si distribuiscono sull'unione dei display del Mac
+   (in punti), con i punti nelle zone vuote riportati sul display più vicino; in modo relativo
+   gli spostamenti in pixel del PC si applicano in punti, come già avviene al contrario, con un
+   eventuale fattore di scala se le prove lo richiedono; il punto di ritorno viaggia
+   normalizzato.
+
+## 7. Percorso proposto
+
+Su un ramo separato, commit piccoli, opzione `acceptRemoteControl` spenta per default.
+
+0. **Osservazione, senza codice**: `mwbmac probe --log-protocol` (con l'app chiusa; `probe`
+   non cattura l'input e non chiede permessi) mentre si porta il mouse del PC sul Mac, in modo assoluto e poi relativo: si registra la sequenza
+   reale dei pacchetti (`MachineSwitched`, `Mouse`, `Keyboard`, `HideMouse`) e si confronta
+   con §2.
+1. **Mouse in modo assoluto**: stato `controlled`, mappatura delle coordinate, movimento,
+   clic, doppio clic, trascinamento, rotella; rilascio dei pulsanti in ogni via d'uscita;
+   regole dei conflitti. Test unitari su mappatura, filtro del marcatore e transizioni.
+2. **Modo relativo**: rilevamento del bordo e `NextMachine`.
+3. **Tastiera**: mappa inversa VK → keycode per `it` e `us`, modificatori, AltGr, rilascio.
+4. **Interfaccia e documentazione**: opzione nelle impostazioni (traduzioni comprese), stato
+   nel menu, README.
+5. **Prove di campo**: monitor multipli sul Mac, schermo bloccato, Secure Input, conflitti
+   simultanei, caduta della rete con tasti premuti.
