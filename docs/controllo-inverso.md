@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) implementato sul ramo `reverse-control`, da provare; tastiera non ancora. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; tastiera non ancora. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 
@@ -223,3 +223,12 @@ PC normalizza i pixel del proprio schermo principale su 0…65535 e il Mac li di
 propri punti, quindi un pixel del PC può valere più di un punto del Mac, oltre alle diverse
 curve di accelerazione dei due sistemi. Il modo relativo applica i delta del PC 1:1 in punti
 ed è da confrontare nella prova del passo 2.
+
+**1/12, passo 2 (modo relativo)**: ogni `NextMachine` inviato dal Mac riceve `HideMouse` dal
+PC entro 1 ms e il Mac esce dallo stato controllato; nessun rimbalzo all'ingresso. Dopo il
+ritorno al modo assoluto il PC decide di nuovo da solo (`HideMouse` senza `NextMachine`).
+Configurazione al momento della prova: Mac con 5K principale (2560×1440 punti, a sinistra,
+verso il PC) e un 1920×1200 a destra con 127 punti di scarto in verticale; PC con
+2560×1440. In modo assoluto il PC distribuisce il proprio schermo principale sull'unione dei
+display del Mac (4480×1440 punti): in orizzontale un pixel del PC vale 1,75 punti, il che
+spiega il cursore più veloce e a scatti rispetto al modo relativo (1:1).
