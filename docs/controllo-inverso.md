@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: passo 1 di §7 implementato sul ramo `reverse-control` (mouse, modo assoluto e movimento relativo; senza `NextMachine` dal Mac né tastiera), da provare sul campo. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) implementato sul ramo `reverse-control`, da provare; tastiera non ancora. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 
@@ -196,9 +196,30 @@ Su un ramo separato, commit piccoli, opzione `acceptRemoteControl` spenta per de
 1. **Mouse in modo assoluto**: stato `controlled`, mappatura delle coordinate, movimento,
    clic, doppio clic, trascinamento, rotella; rilascio dei pulsanti in ogni via d'uscita;
    regole dei conflitti. Test unitari su mappatura, filtro del marcatore e transizioni.
-2. **Modo relativo**: rilevamento del bordo e `NextMachine`.
+2. **Modo relativo**: rilevamento del bordo e `NextMachine`. Fatto: `ControlledReturn`
+   (in `RemoteControlRules.swift`) riceve solo i movimenti relativi iniettati e usa un
+   `EdgeDetector` con le impostazioni del bordo del Mac (bordo, ritardo, resistenza,
+   porzione attiva, angoli), disarmato all'ingresso finché il cursore non si allontana dal
+   bordo (niente rimbalzi), al massimo un `NextMachine` ogni 100 ms. Non valgono il
+   modificatore del bordo né il blocco con app a tutto schermo, perché il cursore del PC non
+   resti intrappolato sul Mac (PowerToys sul lato controllato non li applica). Il pacchetto
+   ha `Des` = PC, `WheelDelta` = macchina a cui passare (il PC configurato), X/Y = punto
+   d'arrivo appena dentro il bordo del PC verso il Mac, come l'ingresso Mac → PC. Il PC
+   risponde con `HideMouse` (`PrepareToSwitchToMachine`), che chiude lo stato controllato
+   e rilascia tutto con il percorso del passo 1.
 3. **Tastiera**: mappa inversa VK → keycode per `it` e `us`, modificatori, AltGr, rilascio.
 4. **Interfaccia e documentazione**: opzione nelle impostazioni (traduzioni comprese), stato
    nel menu, README.
 5. **Prove di campo**: monitor multipli sul Mac, schermo bloccato, Secure Input, conflitti
    simultanei, caduta della rete con tasti premuti.
+
+## 8. Prove di campo
+
+**1/12, passo 1 (modo assoluto)**: movimento, clic, rotella e ritorno al PC funzionano. Il
+verso della rotella segue le preferenze di ciascun sistema (scorrimento naturale sul Mac,
+predefinito su Windows): macOS applica la propria preferenza anche agli eventi sintetici.
+Il mouse del PC sul Mac risulta più veloce e meno fluido del Mac sul PC: in modo assoluto il
+PC normalizza i pixel del proprio schermo principale su 0…65535 e il Mac li distribuisce sui
+propri punti, quindi un pixel del PC può valere più di un punto del Mac, oltre alle diverse
+curve di accelerazione dei due sistemi. Il modo relativo applica i delta del PC 1:1 in punti
+ed è da confrontare nella prova del passo 2.

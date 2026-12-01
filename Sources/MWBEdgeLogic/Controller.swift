@@ -45,6 +45,8 @@ public final class Controller {
     private var awakeTimer: Timer?
     private let userActivity = UserActivity()
     private let injector = MouseInjector()
+    /// Ritorno al PC in modo relativo: il Mac rileva il bordo e invia `NextMachine`.
+    private var controlledReturn: ControlledReturn
     /// Dopo la scorciatoia di emergenza in stato controllato il Mac rifiuta il mouse del PC
     /// fino al prossimo passaggio esplicito (`MachineSwitched`).
     private var remoteControlRefused = false
@@ -79,6 +81,7 @@ public final class Controller {
         self.session = session
         self.log = log
         self.detector = settings.makeEdgeDetector()
+        self.controlledReturn = ControlledReturn(detector: settings.makeEdgeDetector())
         self.translator = InputTranslator(keyMap: settings.makeKeyMap(isISOKeyboard: PhysicalKeyboard.isISO),
                                           invertScroll: settings.invertScroll)
         self.lockSync = LockSync(shortcut: settings.lockAllShortcut)
@@ -519,6 +522,7 @@ public final class Controller {
         returnToLocal(reason: "\"\(machine.name)\" took control", at: nil, notifyRemote: false)
         state = .controlled(machine)
         lastDirectInputDeclared = -1_000
+        controlledReturn.reset()
         refreshDisplays(force: true)
         log.info("← \"\(machine.name)\" controls the Mac")
         onStateChange?(state)
@@ -543,7 +547,20 @@ public final class Controller {
             userActivity.declareDirectInput()
         }
         refreshDisplays(force: false)
-        injector.apply(data, displays: displays)
+        guard let movement = injector.apply(data, displays: displays) else { return }
+        returnToPCIfNeeded(after: movement, now: now)
+    }
+
+    /// Modo relativo: il cursore del PC spinge oltre il bordo del Mac verso il PC. Il PC
+    /// risponde a `NextMachine` riprendendo il proprio cursore e inviando `HideMouse`,
+    /// che fa uscire il Mac dallo stato controllato rilasciando tutto.
+    private func returnToPCIfNeeded(after movement: InjectedMovement, now: TimeInterval) {
+        guard case .controlled(let controller) = state,
+              let fraction = controlledReturn.update(position: movement.position, deltaX: movement.deltaX,
+                                                     deltaY: movement.deltaY, displays: displays, now: now) else { return }
+        let next = targetMachine() ?? controller
+        session.send(controlledReturn.nextMachinePacket(controller: controller.id, next: next.id, fraction: fraction))
+        log.info("→ NextMachine to \"\(controller.name)\": the PC's pointer crossed the \(settings.edge.rawValue) edge")
     }
 
     /// Se il PC cade mentre si è in stato remoto l'input del Mac è soppresso: si attende

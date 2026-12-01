@@ -73,6 +73,16 @@ public struct ClickCounter {
     }
 }
 
+/// Spostamento relativo appena iniettato: serve al rilevamento del bordo in modo relativo,
+/// dove è il Mac a decidere il ritorno al PC (`NextMachine`).
+public struct InjectedMovement: Equatable {
+    /// Posizione del cursore dopo lo spostamento, già riportata su un display.
+    public var position: CGPoint
+    /// Spostamento richiesto dal PC, in pixel del PC applicati come punti.
+    public var deltaX: Double
+    public var deltaY: Double
+}
+
 public final class MouseInjector {
     /// Pulsanti premuti dal PC e non ancora rilasciati (0 sinistro, 1 destro, 2 centrale,
     /// 3 e 4 laterali).
@@ -85,12 +95,25 @@ public final class MouseInjector {
     public init() {}
 
     /// Applica un pacchetto `Mouse` ricevuto. `displays` in coordinate globali.
-    public func apply(_ data: MouseData, displays: [CGRect]) {
+    /// Restituisce lo spostamento se il pacchetto era un movimento relativo.
+    @discardableResult
+    public func apply(_ data: MouseData, displays: [CGRect]) -> InjectedMovement? {
         let now = ProcessInfo.processInfo.systemUptime
         let current = CGEvent(source: nil)?.location ?? .zero
         for event in events(for: data, current: current, displays: displays, now: now) {
             event.post(tap: .cghidEventTap)
         }
+        return Self.relativeMovement(for: data, current: current, displays: displays)
+    }
+
+    /// Movimento relativo (delta ±100000) → posizione di arrivo e delta; `nil` per il modo
+    /// assoluto, dove il ritorno lo decide il PC, e per clic e rotella.
+    static func relativeMovement(for data: MouseData, current: CGPoint, displays: [CGRect]) -> InjectedMovement? {
+        guard data.flags == WM.mouseMove, RelativeMouse.isRelative(x: data.x, y: data.y), !displays.isEmpty else { return nil }
+        let dx = Double(RelativeMouse.decode(data.x))
+        let dy = Double(RelativeMouse.decode(data.y))
+        let position = DesktopMapper.clamp(CGPoint(x: current.x + dx, y: current.y + dy), to: displays)
+        return InjectedMovement(position: position, deltaX: dx, deltaY: dy)
     }
 
     /// Rilascia tutti i pulsanti premuti dal PC, nel punto in cui si trova il cursore.
@@ -109,9 +132,7 @@ public final class MouseInjector {
         case WM.mouseMove:
             let target: CGPoint?
             if relative {
-                let dx = CGFloat(RelativeMouse.decode(data.x))
-                let dy = CGFloat(RelativeMouse.decode(data.y))
-                target = DesktopMapper.clamp(CGPoint(x: current.x + dx, y: current.y + dy), to: displays)
+                target = Self.relativeMovement(for: data, current: current, displays: displays)?.position
             } else {
                 target = DesktopMapper.point(x: data.x, y: data.y, displays: displays)
             }

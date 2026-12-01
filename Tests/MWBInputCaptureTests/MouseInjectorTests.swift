@@ -95,6 +95,23 @@ struct MouseInjectorTests {
         #expect(click.first?.location == CGPoint(x: 10, y: 10))
     }
 
+    @Test func onlyRelativeMovesReportAMovement() {
+        let current = CGPoint(x: 10, y: 10)
+        // Spinta oltre il bordo sinistro: posizione riportata sul display, delta intero.
+        let push = MouseInjector.relativeMovement(
+            for: MouseData(x: RelativeMouse.encode(-50), y: RelativeMouse.encode(0), flags: WM.mouseMove),
+            current: current, displays: single)
+        #expect(push == InjectedMovement(position: CGPoint(x: 0, y: 10), deltaX: -50, deltaY: 0))
+        // Modo assoluto: il ritorno lo decide il PC.
+        #expect(MouseInjector.relativeMovement(for: MouseData(x: 34, y: 21025, flags: WM.mouseMove),
+                                               current: current, displays: single) == nil)
+        // Clic in modo relativo e rotella: nessuno spostamento.
+        #expect(MouseInjector.relativeMovement(for: MouseData(x: RelativeMouse.marker, y: RelativeMouse.marker, flags: WM.lButtonDown),
+                                               current: current, displays: single) == nil)
+        #expect(MouseInjector.relativeMovement(for: MouseData(x: RelativeMouse.encode(-5), y: RelativeMouse.encode(0), flags: WM.mouseMove),
+                                               current: current, displays: []) == nil)
+    }
+
     @Test func wheelNotchesBecomeLines() {
         let injector = MouseInjector()
         let up = injector.events(for: MouseData(x: 0, y: 0, wheelDelta: 120, flags: WM.mouseWheel), current: .zero, displays: single, now: 1)
