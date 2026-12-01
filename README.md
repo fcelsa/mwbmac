@@ -184,7 +184,7 @@ command-line tool. The settings window covers all of them.
 | `shareClipboard` | shared clipboard, text and images | `true` |
 | `syncLock` | screen lock synchronized between Mac and PC | `true` |
 | `lockAllShortcut` | "lock all machines" shortcut, same as on the PC | `Win+Ctrl+Alt+L` |
-| `acceptRemoteControl` | the PC's mouse can control the Mac (experimental; keyboard not yet) | `false` |
+| `acceptRemoteControl` | the PC's mouse and keyboard can control the Mac (experimental) | `false` |
 
 ## Logs and troubleshooting
 

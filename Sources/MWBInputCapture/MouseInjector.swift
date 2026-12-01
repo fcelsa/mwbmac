@@ -91,6 +91,9 @@ public final class MouseInjector {
     /// Resti della rotella sotto la tacca (rotelle ad alta risoluzione: meno di 120).
     private var wheelRemainder = (vertical: Int32(0), horizontal: Int32(0))
     private let source = CGEventSource(stateID: .hidSystemState)
+    /// Modificatori tenuti dal PC (`KeyInjector`): Ctrl+clic del PC → ⌘-clic sul Mac.
+    /// Vuoto: gli eventi restano con i flag che dà il sistema.
+    public var modifierFlags: CGEventFlags = []
 
     public init() {}
 
@@ -215,6 +218,7 @@ public final class MouseInjector {
     }
 
     private func marked(_ event: CGEvent) -> CGEvent {
+        if !modifierFlags.isEmpty { event.flags = modifierFlags }
         event.setIntegerValueField(.eventSourceUserData, value: SystemLock.eventMarker)
         return event
     }

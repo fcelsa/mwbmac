@@ -239,7 +239,7 @@ struct SettingsView: View {
 
             Section {
                 optionToggle(L("Allow the PC to control this Mac"),
-                             detail: L("When the PC's pointer crosses its edge towards the Mac, the PC's mouse controls the Mac. The PC's keyboard is not supported yet."),
+                             detail: L("When the PC's pointer crosses its edge towards the Mac, the PC's mouse and keyboard control the Mac. Modifiers follow the mapping above in reverse (Ctrl on the PC is ⌘ by default)."),
                              isOn: $state.settings.acceptRemoteControl)
             } header: {
                 Text(L("Control from the PC"))

@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; tastiera non ancora. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; passo 3 (tastiera) implementato, da provare. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 
@@ -208,6 +208,35 @@ Su un ramo separato, commit piccoli, opzione `acceptRemoteControl` spenta per de
    risponde con `HideMouse` (`PrepareToSwitchToMachine`), che chiude lo stato controllato
    e rilascia tutto con il percorso del passo 1.
 3. **Tastiera**: mappa inversa VK → keycode per `it` e `us`, modificatori, AltGr, rilascio.
+   Fatto in `KeyInjector.swift`:
+   - `ReverseKeyMap` è costruita invertendo `KeyMap` con le stesse impostazioni, quindi è
+     simmetrica per costruzione: modificatori secondo le scelte dell'utente (predefinito
+     Ctrl → ⌘, Win → ⌃, Alt → ⌥, AltGr → ⌥ destro), punteggiatura per posizione fisica. Con
+     i layout italiani di Windows e del Mac AltGr + tasto e ⌥ + stesso tasto danno lo stesso
+     carattere (`@ # [ ] { }`). Ricerca per VK e flag `EXTENDED` (Invio del tastierino), poi
+     per il solo VK (tastierino con Bloc Num spento). VK generici Shift/Ctrl/Alt come i
+     sinistri; Bloc Num escluso (sul Mac è "Clear"); sulle tastiere ANSI il tasto 0x0A
+     escluso.
+   - `KeyPlanner` (puro, testato con le sequenze di §2.4) tiene i tasti premuti e scrive i
+     flag dei modificatori in ogni evento, bit di lato compresi; i modificatori diventano
+     eventi `flagsChanged`. Il Ctrl fittizio di AltGr (Ctrl sinistro con `ALTDOWN` subito
+     seguito da Alt destro) viene trattenuto un pacchetto e scartato con il suo rilascio; un
+     Ctrl vero con Alt già premuto passa. Ripetizione: "giù" ripetuti dei tasti normali →
+     `keyboardEventAutorepeat`, dei modificatori → ignorati. Rilascio di un tasto mai premuto
+     → ignorato.
+   - Bloc Maiusc cambia lo stato con IOKit (`IOHIDSetModifierLockState`), perché un evento
+     sintetico del tasto non lo fa; il flag `AlphaShift` corrente va su ogni tasto. Volume,
+     muto, play/pausa, brano successivo e precedente diventano eventi `systemDefined`
+     (`NX_KEYTYPE_*`), come i tasti della tastiera Apple.
+   - I modificatori tenuti dal PC si applicano anche ai clic iniettati (Ctrl+clic del PC →
+     ⌘-clic).
+   - Regole: i tasti si iniettano solo con `Des` = Mac e Mac già controllato da quel PC
+     (i tasti non prendono il controllo); scartati durante il rifiuto dopo la scorciatoia di
+     emergenza; quelli a `ALL` restano a `LockSync`. All'uscita dallo stato controllato si
+     rilasciano prima i tasti, poi i modificatori, poi i pulsanti.
+   - Le scorciatoie del Mac digitate dal PC sono eventi marcati: il tap non le vede, quindi
+     ⌃⌥⌘Esc dal PC non è la scorciatoia di emergenza (resta della tastiera del Mac), e
+     ⌃⌘Q dal PC (Win+Ctrl+Q) blocca il Mac come farebbe macOS, senza bloccare il PC.
 4. **Interfaccia e documentazione**: opzione nelle impostazioni (traduzioni comprese), stato
    nel menu, README.
 5. **Prove di campo**: monitor multipli sul Mac, schermo bloccato, Secure Input, conflitti

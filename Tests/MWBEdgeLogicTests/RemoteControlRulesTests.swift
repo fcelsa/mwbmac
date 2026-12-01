@@ -29,7 +29,7 @@ struct RemoteControlRulesTests {
         #expect(action(.mouse, mode: .controlled(pc)) == .inject)
         // Pacchetti per altre macchine o tipi estranei: percorso di sempre.
         #expect(action(.mouse, des: 3333, mode: .local) == .notHandled)
-        #expect(action(.keyboard, mode: .controlled(pc)) == .notHandled)
+        #expect(action(.mouse, des: 3333, mode: .controlled(pc)) == .notHandled)
         #expect(action(.nextMachine, mode: .remote(pc)) == .notHandled)
     }
 
@@ -39,6 +39,17 @@ struct RemoteControlRulesTests {
         // ByeBye e HideMouse in stato remoto restano al percorso di sempre.
         #expect(action(.byeBye, des: MachineID.all, mode: .remote(pc)) == .notHandled)
         #expect(action(.hideMouse, mode: .remote(pc)) == .notHandled)
+    }
+
+    @Test func keysOnlyWhileThePCControlsTheMac() {
+        #expect(action(.keyboard, mode: .controlled(pc)) == .inject)
+        // I tasti da soli non prendono il controllo: percorso di sempre (blocco schermo).
+        #expect(action(.keyboard, mode: .local) == .notHandled)
+        #expect(action(.keyboard, mode: .remote(pc)) == .notHandled)
+        // Tasti a ALL (scorciatoia di blocco premuta due volte sul PC): mai iniettati.
+        #expect(action(.keyboard, des: MachineID.all, mode: .controlled(pc)) == .notHandled)
+        #expect(action(.keyboard, mode: .controlled(pc), refused: true) == .drop)
+        #expect(action(.keyboard, mode: .controlled(pc), enabled: false) == .notHandled)
     }
 
     @Test func emergencyRefusalLastsUntilTheNextSwitch() {

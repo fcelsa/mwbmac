@@ -135,5 +135,5 @@
 "Controlled by %@" = "Controllato da %@";
 "Control from the PC" = "Controllo dal PC";
 "Allow the PC to control this Mac" = "Consenti al PC di controllare questo Mac";
-"When the PC's pointer crosses its edge towards the Mac, the PC's mouse controls the Mac. The PC's keyboard is not supported yet." = "Quando il puntatore del PC supera il suo bordo verso il Mac, il mouse del PC controlla il Mac. La tastiera del PC non è ancora supportata.";
+"When the PC's pointer crosses its edge towards the Mac, the PC's mouse and keyboard control the Mac. Modifiers follow the mapping above in reverse (Ctrl on the PC is ⌘ by default)." = "Quando il puntatore del PC supera il suo bordo verso il Mac, mouse e tastiera del PC controllano il Mac. I modificatori seguono la corrispondenza qui sopra al contrario (per default il Ctrl del PC è ⌘).";
 "The Mac's own keyboard and mouse always keep working. The emergency shortcut releases everything the PC is holding and refuses the PC until it switches to the Mac again." = "Tastiera e mouse del Mac restano sempre attivi. La scorciatoia di emergenza rilascia tutto ciò che il PC tiene premuto e rifiuta il PC finché non ripassa al Mac.";

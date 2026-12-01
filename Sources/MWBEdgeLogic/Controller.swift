@@ -45,6 +45,7 @@ public final class Controller {
     private var awakeTimer: Timer?
     private let userActivity = UserActivity()
     private let injector = MouseInjector()
+    private let keyInjector: KeyInjector
     /// Ritorno al PC in modo relativo: il Mac rileva il bordo e invia `NextMachine`.
     private var controlledReturn: ControlledReturn
     /// Dopo la scorciatoia di emergenza in stato controllato il Mac rifiuta il mouse del PC
@@ -82,6 +83,8 @@ public final class Controller {
         self.log = log
         self.detector = settings.makeEdgeDetector()
         self.controlledReturn = ControlledReturn(detector: settings.makeEdgeDetector())
+        // Mappa inversa con le stesse impostazioni della direzione Mac → PC.
+        self.keyInjector = KeyInjector(keyMap: settings.makeKeyMap(isISOKeyboard: PhysicalKeyboard.isISO))
         self.translator = InputTranslator(keyMap: settings.makeKeyMap(isISOKeyboard: PhysicalKeyboard.isISO),
                                           invertScroll: settings.invertScroll)
         self.lockSync = LockSync(shortcut: settings.lockAllShortcut)
@@ -436,10 +439,16 @@ public final class Controller {
     /// Tasti ricevuti da un'altra macchina: il Mac non si lascia controllare, ma riconosce
     /// la scorciatoia "blocca tutte le macchine" premuta due volte sul PC.
     private func receivedKey(_ packet: Packet) {
-        guard settings.syncLock, packet.des == settings.machineID || packet.des == MachineID.all else { return }
+        guard packet.des == settings.machineID || packet.des == MachineID.all else { return }
         let key = packet.keyboard
-        guard lockSync.observeIncoming(vk: key.vk, flags: key.flags, now: ProcessInfo.processInfo.systemUptime),
-              beginLock() else { return }
+        guard settings.syncLock,
+              lockSync.observeIncoming(vk: key.vk, flags: key.flags, now: ProcessInfo.processInfo.systemUptime),
+              beginLock() else {
+            // Controllo inverso: solo i tasti indirizzati al Mac, non quelli a ALL della
+            // scorciatoia di blocco (§4.3).
+            _ = handleRemoteControl(packet)
+            return
+        }
         let name = session.connectedMachines.first { $0.id == packet.src }?.name ?? "PC"
         log.info("Screen lock: \"\(name)\" locked all machines")
         leaveControlled(reason: "screen lock")
@@ -509,7 +518,12 @@ public final class Controller {
             if packet.type == .mouse { inject(packet.mouse) }
             return true
         case .inject:
-            inject(packet.mouse)
+            if packet.type == .keyboard {
+                keyInjector.apply(vk: packet.keyboard.vk, flags: packet.keyboard.flags)
+                injector.modifierFlags = keyInjector.modifierFlags
+            } else {
+                inject(packet.mouse)
+            }
             return true
         }
     }
@@ -531,7 +545,12 @@ public final class Controller {
     /// Esce dallo stato controllato rilasciando ciò che il PC teneva premuto.
     private func leaveControlled(reason: String) {
         guard case .controlled(let machine) = state else { return }
+        // Prima i tasti (modificatori compresi), poi i pulsanti senza modificatori.
+        let keys = keyInjector.pressedCount
+        keyInjector.releaseAll()
+        injector.modifierFlags = []
         injector.releaseAll()
+        if keys > 0 { log.info("Released \(keys) key(s) held by \"\(machine.name)\"") }
         state = .local
         detector.disarm()
         log.info("→ \"\(machine.name)\" no longer controls the Mac (\(reason))")

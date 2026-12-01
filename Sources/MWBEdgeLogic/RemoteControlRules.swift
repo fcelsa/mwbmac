@@ -50,6 +50,12 @@ public enum RemoteControlRules {
             // "Chi riceve input smette di controllare altri" (`Receiver.cs`): anche un Mouse
             // senza MachineSwitched, o mentre il Mac controlla il PC, porta al controllo.
             return mode == .controlled(src) ? .inject : .takeControl
+        case .keyboard:
+            // I tasti non prendono il controllo: valgono solo mentre il PC controlla il Mac
+            // con il mouse (in PowerToys il cambio macchina lo fa il mouse o una scorciatoia
+            // che il PC gestisce da sé, seguita da `MachineSwitched`).
+            if refused { return .drop }
+            return mode == .controlled(src) ? .inject : .notHandled
         case .hideMouse, .byeBye:
             return mode == .controlled(src) ? .release : .notHandled
         default:
