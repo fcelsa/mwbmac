@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; passo 3 (tastiera) implementato, da provare. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; passo 3 (tastiera) provato sul campo (§8); restano le prove di §7 passo 5 non ancora fatte. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 
@@ -261,3 +261,13 @@ verso il PC) e un 1920×1200 a destra con 127 punti di scarto in verticale; PC c
 2560×1440. In modo assoluto il PC distribuisce il proprio schermo principale sull'unione dei
 display del Mac (4480×1440 punti): in orizzontale un pixel del PC vale 1,75 punti, il che
 spiega il cursore più veloce e a scatti rispetto al modo relativo (1:1).
+
+**2/12, passo 3 (tastiera), uso reale per una mattinata** (log dalle 07:44 alle 09:50): 47
+ingressi del PC nel Mac e 46 uscite con `HideMouse` (l'ultimo ingresso era ancora in corso),
+nessun errore. Tre volte all'uscita il Mac ha rilasciato un tasto ancora tenuto dal PC: il
+paracadute ha funzionato senza effetti visibili. Le cadute di connessione arrivano a gruppi
+di tre in pochi secondi (08:15, 08:17, 09:49) e sono i cambi di desktop del PC (blocco,
+schermata di accesso), con riconnessione in meno di un secondo e controllo ripreso al primo
+`Mouse`. "Blocca tutte le macchine" dal PC ha bloccato anche il Mac. Salvaschermo e blocco a
+tempo del Mac, o attivati a mano da menu e tastiera, non interrompono il controllo dal PC e
+il ritorno al PC dal bordo funziona anche con lo schermo del Mac bloccato.
