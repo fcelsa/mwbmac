@@ -79,7 +79,7 @@ struct FallbackAddressTests {
     @Test func numericHostsAreRecognized() {
         #expect(Session.isNumeric("192.168.1.73"))
         #expect(Session.isNumeric("fe80::1"))
-        #expect(!Session.isNumeric("primeghost"))
-        #expect(!Session.isNumeric("primeghost.local"))
+        #expect(!Session.isNumeric("winpc"))
+        #expect(!Session.isNumeric("winpc.local"))
     }
 }
