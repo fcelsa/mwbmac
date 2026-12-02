@@ -546,11 +546,11 @@ public final class Controller {
     private func leaveControlled(reason: String) {
         guard case .controlled(let machine) = state else { return }
         // Prima i tasti (modificatori compresi), poi i pulsanti senza modificatori.
-        let keys = keyInjector.pressedCount
+        let keys = keyInjector.pressedKeyNames
         keyInjector.releaseAll()
         injector.modifierFlags = []
         injector.releaseAll()
-        if keys > 0 { log.info("Released \(keys) key(s) held by \"\(machine.name)\"") }
+        if !keys.isEmpty { log.info("Released key(s) held by \"\(machine.name)\": \(keys.joined(separator: ", "))") }
         state = .local
         detector.disarm()
         log.info("→ \"\(machine.name)\" no longer controls the Mac (\(reason))")

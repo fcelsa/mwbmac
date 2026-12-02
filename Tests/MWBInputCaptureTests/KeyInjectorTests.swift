@@ -148,4 +148,10 @@ struct KeyInjectorTests {
         let left = planner.plan(vk: VK.left, flags: LLKHF.extended)
         #expect(left == [.key(code: 0x7B, down: true, autorepeat: false, flags: [.maskNumericPad, .maskSecondaryFn])])
     }
+
+    @Test func keyNamesForTheLog() {
+        #expect(KeyPlanner.name(of: MacKey.command) == "left ⌘")
+        #expect(KeyPlanner.name(of: 0x7B) == "←")
+        #expect(KeyPlanner.name(of: 0x08) == "keycode 0x08")
+    }
 }

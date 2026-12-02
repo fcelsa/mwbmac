@@ -179,6 +179,19 @@ public struct KeyPlanner {
 
     // MARK: Tabelle
 
+    /// Nome leggibile di un tasto del Mac per il log (diagnosi dei tasti rilasciati).
+    public static func name(of code: UInt16) -> String {
+        if let name = names[code] { return name }
+        return String(format: "keycode 0x%02X", code)
+    }
+
+    private static let names: [UInt16: String] = [
+        MacKey.command: "left ⌘", MacKey.rightCommand: "right ⌘", MacKey.shift: "left ⇧",
+        MacKey.rightShift: "right ⇧", MacKey.option: "left ⌥", MacKey.rightOption: "right ⌥",
+        MacKey.control: "left ⌃", MacKey.rightControl: "right ⌃", 0x24: "Return", 0x30: "Tab",
+        0x31: "Space", 0x33: "Delete", 0x35: "Esc", 0x7B: "←", 0x7C: "→", 0x7D: "↓", 0x7E: "↑",
+    ]
+
     /// `LLKHF_ALTDOWN`.
     static let altDown: Int32 = 0x20
 
@@ -229,8 +242,8 @@ public final class KeyInjector {
     /// Modificatori tenuti dal PC, da applicare anche ai clic (⌘-clic dal Ctrl del PC).
     public var modifierFlags: CGEventFlags { planner.modifierFlags }
 
-    /// Tasti del Mac premuti dal PC (per il log).
-    public var pressedCount: Int { planner.pressed.count }
+    /// Tasti del Mac premuti dal PC, per nome (per il log).
+    public var pressedKeyNames: [String] { planner.pressed.sorted().map(KeyPlanner.name(of:)) }
 
     public func apply(vk: Int32, flags: Int32) {
         for planned in planner.plan(vk: vk, flags: flags) { post(planned) }
