@@ -29,7 +29,7 @@ done
 APP_NAME="MWB Mac Host"
 EXECUTABLE="MWBMacHost"
 BUNDLE_ID="${MWB_BUNDLE_ID:-local.mwbmac.host}"
-VERSION="${MWB_VERSION:-1.0.0}"
+VERSION="${MWB_VERSION:-1.1.0}"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 IDENTITY="${MWB_SIGN_IDENTITY:-mwbmac local signing}"
 APP="build/$APP_NAME.app"

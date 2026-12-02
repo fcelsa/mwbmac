@@ -1,6 +1,6 @@
 # Analisi: controllo inverso (PC → Mac)
 
-Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; passo 3 (tastiera) provato sul campo (§8); restano le prove di §7 passo 5 non ancora fatte. Fonte: sorgente PowerToys in `reference/` (righe citate
+Stato: passo 1 di §7 provato sul campo (mouse in modo assoluto, §8); passo 2 (ritorno al PC in modo relativo con `NextMachine`) provato sul campo; passo 3 (tastiera) provato sul campo (§8). Unito a `main` nella versione 1.1.0; prove ancora da approfondire in §9. Fonte: sorgente PowerToys in `reference/` (righe citate
 da `Core/Event.cs`, `Core/Receiver.cs`, `Core/MachineStuff.cs`, `Class/InputSimulation.cs`,
 `Core/Helper.cs`, `Core/InitAndCleanup.cs`) e codice attuale di mwbmac.
 
@@ -171,9 +171,9 @@ protocollo, alla cifratura o al trasporto.
    salvaschermo con password), dove l'app è in esecuzione; se macOS scarta i tasti sintetici
    nel campo password (Secure Event Input) il limite viene documentato. Lo sblocco automatico
    con Apple Watch resta indipendente. La **finestra di login** (dopo riavvio o logout)
-   richiederebbe un componente separato installato con privilegi di amministratore: fuori da
-   questa fase, eventuale analisi a parte. L'avvio con FileVault non è raggiungibile da nessun
-   software.
+   richiederebbe un componente separato installato con privilegi di amministratore:
+   **deciso il 2/12, resta fuori perimetro**, perché all'avvio il Mac si sblocca con il
+   proprio hardware. L'avvio con FileVault non è raggiungibile da nessun software.
 2. **Scorciatoia di emergenza in `controlled`**: rilascia tutto ciò che è premuto e il Mac
    **rifiuta l'input del PC fino al prossimo passaggio esplicito** (nuovo `MachineSwitched`).
 3. **Opzione spenta**: comportamento attuale, i pacchetti di input destinati al Mac vengono
@@ -271,3 +271,16 @@ schermata di accesso), con riconnessione in meno di un secondo e controllo ripre
 `Mouse`. "Blocca tutte le macchine" dal PC ha bloccato anche il Mac. Salvaschermo e blocco a
 tempo del Mac, o attivati a mano da menu e tastiera, non interrompono il controllo dal PC e
 il ritorno al PC dal bordo funziona anche con lo schermo del Mac bloccato.
+
+## 9. Prove da approfondire (dopo l'unione in `main`, versione 1.1.0)
+
+Alcune prove del passo 5 sono state fatte nell'uso reale (§8); restano da approfondire:
+
+- **Bloc Maiusc** dal PC: cambio di stato via IOKit, lettere maiuscole, spia sulla tastiera
+  del Mac.
+- **Tasti multimediali** del PC: volume, muto, play/pausa, brano successivo e precedente.
+- **Password di sblocco del Mac** digitata dal PC (Secure Event Input).
+- **Rete che cade** mentre il PC tiene premuto un tasto: rilascio all'uscita.
+- **I due mouse insieme**: Mac che controlla il PC mentre si usa il mouse del PC, e viceversa.
+- **Tasti rilasciati all'uscita**: il log ora li nomina ("Released key(s) held by …"), da
+  osservare per capire i casi della mattina del 2/12.

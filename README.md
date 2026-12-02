@@ -21,6 +21,9 @@ third-party dependencies.
 - **Edge options**, as in Mouse Without Borders: switch delay and resistance, the part of
   the edge that leads to the PC (for screens of different sizes), ignored corners, no
   switching while an app is full screen, switching only while holding a modifier key.
+- **PC → Mac control** (optional, off by default): the PC's mouse and keyboard drive the
+  Mac when its cursor crosses the edge towards the Mac, with the same key mapping in
+  reverse. The Mac's own keyboard and mouse keep working.
 - **Keyboard mapping** for Windows: ⌘ ⌃ ⌥ can each become Ctrl, Win or Alt; right ⌥ as
   AltGr for the Italian layout (`@ # [ ] { }`).
 - **Shared clipboard** in both directions: plain text, RTF, HTML and images (screenshots
@@ -32,8 +35,8 @@ third-party dependencies.
 - Menu bar app with a settings window, in English and Italian (follows the system
   language); a command-line tool for diagnostics.
 
-Not supported: controlling the Mac from the PC (planned), file transfer and drag and
-drop between machines.
+Not supported: file transfer and drag and drop between machines; controlling the Mac at
+its login window (after a restart or log out).
 
 ## Requirements
 
@@ -118,6 +121,25 @@ problem (missing permissions, missing or wrong key).
 - The menu also offers "Switch to the PC / Back to the Mac", "Enabled" and "Open at
   Login".
 
+### Control from the PC
+
+Turn on **Settings → Keyboard and mouse → Allow the PC to control this Mac**. When the
+PC's pointer crosses its edge towards the Mac, the PC's mouse and keyboard control the Mac
+and the menu shows "Controlled by …".
+
+- Both PowerToys mouse modes work. With the default (absolute) mode the PC decides when
+  the pointer goes back; with "Move mouse relatively" the Mac detects its edge, with the
+  same delay, resistance and corners as for the Mac → PC switch.
+- Keys use the "Keyboard on the PC" mapping in reverse: with the defaults Ctrl on the PC
+  is ⌘, Win is ⌃, Alt is ⌥ and AltGr is right ⌥ (`@ # [ ] { }` on the Italian layouts).
+  Modifiers also apply to clicks (Ctrl+click on the PC is ⌘-click).
+- The Mac's own keyboard and mouse always keep working; moving the Mac's mouse past its
+  edge switches to the PC (the last one used wins, as between two PCs).
+- Everything the PC holds down is released when the PC takes its pointer back, when the
+  connection drops, on the emergency shortcut and when the app stops. **⌃⌥⌘Esc** on the
+  Mac's keyboard also refuses the PC until it switches to the Mac again.
+- Control continues with the Mac's screen saver or lock screen on.
+
 ### Clipboard
 
 Copy on one side, paste on the other. "Share clipboard" must be on in Mouse Without
@@ -184,7 +206,7 @@ command-line tool. The settings window covers all of them.
 | `shareClipboard` | shared clipboard, text and images | `true` |
 | `syncLock` | screen lock synchronized between Mac and PC | `true` |
 | `lockAllShortcut` | "lock all machines" shortcut, same as on the PC | `Win+Ctrl+Alt+L` |
-| `acceptRemoteControl` | the PC's mouse and keyboard can control the Mac (experimental) | `false` |
+| `acceptRemoteControl` | the PC's mouse and keyboard can control the Mac | `false` |
 
 ## Logs and troubleshooting
 
@@ -302,6 +324,9 @@ PowerToys. Scritto in Swift, senza dipendenze esterne.
 - **Opzioni del bordo** come in Mouse Without Borders: ritardo e resistenza, tratto del
   bordo che porta al PC (per schermi di dimensioni diverse), angoli esclusi, nessun
   passaggio con un'app a tutto schermo, passaggio solo tenendo premuto un modificatore.
+- **Controllo PC → Mac** (facoltativo, spento per default): mouse e tastiera del PC
+  controllano il Mac quando il cursore del PC supera il bordo verso il Mac, con la stessa
+  mappatura dei tasti al contrario. Tastiera e mouse del Mac restano attivi.
 - **Mappatura della tastiera** per Windows: ⌘ ⌃ ⌥ diventano a scelta Ctrl, Win o Alt;
   ⌥ destro come AltGr per il layout italiano (`@ # [ ] { }`).
 - **Appunti condivisi** nelle due direzioni: testo semplice, RTF, HTML e immagini
@@ -314,8 +339,8 @@ PowerToys. Scritto in Swift, senza dipendenze esterne.
 - App da barra menu con finestra delle impostazioni, in italiano e inglese (segue la
   lingua di sistema); strumento da riga di comando per la diagnosi.
 
-Non previsti: controllo del Mac dal PC (in programma), trasferimento di file e
-trascinamento fra le macchine.
+Non previsti: trasferimento di file e trascinamento fra le macchine; controllo del Mac
+dalla finestra di login (dopo un riavvio o un logout).
 
 ## Requisiti
 
@@ -398,6 +423,25 @@ oppure un problema (permessi mancanti, chiave assente o sbagliata).
   manualmente al PC. Mentre si controlla il PC l'input del Mac è soppresso: tenere a
   mente questa scorciatoia.
 - Il menu offre anche "Passa al PC / Torna al Mac", "Attivo" e "Avvia al login".
+
+### Controllo dal PC
+
+Si attiva in **Impostazioni → Tastiera e mouse → Consenti al PC di controllare questo
+Mac**. Quando il puntatore del PC supera il suo bordo verso il Mac, mouse e tastiera del
+PC controllano il Mac e il menu mostra "Controllato da …".
+
+- Funzionano entrambi i modi del mouse di PowerToys. Con quello predefinito (assoluto) è
+  il PC a decidere il ritorno; con "Move mouse relatively" è il Mac a rilevare il bordo,
+  con gli stessi ritardo, resistenza e angoli del passaggio Mac → PC.
+- I tasti seguono al contrario la mappatura "Tastiera sul PC": con i valori predefiniti
+  il Ctrl del PC è ⌘, Win è ⌃, Alt è ⌥ e AltGr è ⌥ destro (`@ # [ ] { }` con i layout
+  italiani). I modificatori valgono anche per i clic (Ctrl+clic sul PC è ⌘-clic).
+- Tastiera e mouse del Mac restano sempre attivi; portando il mouse del Mac oltre il suo
+  bordo si passa al PC (vince l'ultimo usato, come fra due PC).
+- Tutto ciò che il PC tiene premuto viene rilasciato quando il PC riprende il puntatore,
+  se cade la connessione, con la scorciatoia di emergenza e all'arresto dell'app.
+  **⌃⌥⌘Esc** sulla tastiera del Mac inoltre rifiuta il PC finché non ripassa al Mac.
+- Il controllo prosegue con salvaschermo o schermata di blocco del Mac attivi.
 
 ### Appunti
 

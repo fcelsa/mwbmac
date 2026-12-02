@@ -158,7 +158,8 @@ l'indirizzo viene dimenticato senza bloccare la sessione (non le si è inviato n
 menu mostra l'indirizzo numerico (`numericAddress(of:)`) al posto del nome solo quando i
 tentativi verso il nome falliscono o il nome configurato è già numerico.
 
-Controllo inverso (ramo `reverse-control`, `docs/controllo-inverso.md`): opzione
+Controllo inverso (versione 1.1.0, `docs/controllo-inverso.md`; finestra di login fuori
+perimetro, prove da approfondire in §9): opzione
 `acceptRemoteControl`, spenta per default; spenta, `RemoteControlRules` restituisce sempre
 `.notHandled` e i pacchetti seguono il percorso di prima. Terzo stato `controlled` del
 `Controller`; `MouseInjector` inietta con il marcatore di `SystemLock`, quindi il tap non vede
