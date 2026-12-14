@@ -151,12 +151,53 @@ struct SettingsView: View {
 
     // MARK: Bordo dello schermo
 
+    /// Il Mac compare nella matrice ricevuta e l'opzione è attiva: bordi e macchine
+    /// vengono dalla matrice.
+    private var matrixDecidesEdges: Bool {
+        guard state.settings.followMatrix, let matrix = model.matrix else { return false }
+        return matrix.slot(of: state.settings.localName) != nil
+    }
+
+    /// "Left → PC, Right → LINUX": bordi del Mac secondo la matrice (con tutte le macchine
+    /// connesse; durante l'uso valgono solo quelle connesse davvero).
+    private var matrixEdgesText: String {
+        guard let matrix = model.matrix, let edges = matrix.edges(of: state.settings.localName) else { return "" }
+        let names: [ScreenEdge: String] = [.left: L("Left"), .right: L("Right"), .top: L("Top"), .bottom: L("Bottom")]
+        let parts = ScreenEdge.allCases.compactMap { edge in edges[edge].map { "\(names[edge]!) → \($0)" } }
+        return parts.isEmpty ? L("No other machine next to the Mac.") : parts.joined(separator: ", ")
+    }
+
     private var edgePane: some View {
         Form {
             Section {
-                EdgeDiagram(edge: state.settings.edge, range: state.settings.activeRange,
-                            blockCorners: state.settings.blockCorners)
-                    .padding(.vertical, 4)
+                optionToggle(L("Follow the device layout from Windows"),
+                             detail: L("The edges of the Mac and the machine beyond each one come from the layout set in PowerToys on the PC, which is updated whenever it changes. The Mac connects to every machine in it (up to four, with the same security key)."),
+                             isOn: $state.settings.followMatrix)
+                if let matrix = model.matrix {
+                    MatrixGrid(matrix: matrix, localName: state.settings.localName)
+                        .padding(.vertical, 4)
+                    if state.settings.followMatrix {
+                        LabeledContent(L("Edges of the Mac")) {
+                            Text(matrixEdgesText).foregroundStyle(.secondary)
+                        }
+                    }
+                } else {
+                    note(L("Windows hasn't sent a device layout yet: it does when Mouse Without Borders starts, when the layout changes and when a new machine joins."))
+                }
+            } header: {
+                Text(L("Device layout"))
+            } footer: {
+                if state.settings.followMatrix && model.matrix != nil && !matrixDecidesEdges {
+                    note(L("This Mac's name is not in the layout: the position below is used."))
+                }
+            }
+
+            Section {
+                if !matrixDecidesEdges {
+                    EdgeDiagram(edge: state.settings.edge, range: state.settings.activeRange,
+                                blockCorners: state.settings.blockCorners)
+                        .padding(.vertical, 4)
+                }
                 Picker(L("The PC is on the"), selection: $state.settings.edge) {
                     Text(L("Left")).tag(ScreenEdge.left)
                     Text(L("Right")).tag(ScreenEdge.right)
@@ -164,10 +205,13 @@ struct SettingsView: View {
                     Text(L("Bottom")).tag(ScreenEdge.bottom)
                 }
                 .pickerStyle(.segmented)
+                .disabled(matrixDecidesEdges)
             } header: {
                 Text(L("Position of the PC"))
             } footer: {
-                note(L("In the PowerToys device layout, place the Mac on the opposite side of the PC, otherwise the cursor can't come back."))
+                note(matrixDecidesEdges
+                     ? L("Used only when the Mac is missing from the device layout.")
+                     : L("In the PowerToys device layout, place the Mac on the opposite side of the PC, otherwise the cursor can't come back."))
             }
 
             Section {

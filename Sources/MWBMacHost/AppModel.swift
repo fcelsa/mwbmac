@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasSecurityKey = false
     @Published private(set) var lastMessage = ""
     @Published private(set) var enabled: Bool
+    /// Ultima matrice delle macchine ricevuta da Windows (salvata in matrix.json).
+    @Published private(set) var matrix: MachineMatrix? = MachineMatrix.load()
 
     private var session: Session?
     private var controller: Controller?
@@ -205,6 +207,7 @@ final class AppModel: ObservableObject {
         controller.onStateChange = { [weak self] _ in self?.refreshStatus() }
         controller.onMachinesChanged = { [weak self] _ in self?.refreshStatus() }
         controller.onInvalidKey = { [weak self] in self?.status = .invalidKey }
+        controller.onMatrixChanged = { [weak self] matrix in self?.matrix = matrix }
         // La strada della connessione (nome o indirizzo numerico) cambia anche senza
         // macchine nuove o perse.
         session.onConnectionsChanged = { [weak self] in
@@ -226,7 +229,7 @@ final class AppModel: ObservableObject {
         status = .connecting
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         log.notice("MWB Mac Host \(version) started: \"\(settings.localName)\" → \(settings.remoteHost), "
-            + "PC beyond the \(settings.edge.rawValue) edge")
+            + (settings.followMatrix ? "following the matrix from Windows" : "PC beyond the \(settings.edge.rawValue) edge"))
         session.start()
     }
 

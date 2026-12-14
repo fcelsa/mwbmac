@@ -137,3 +137,15 @@
 "Allow the PC to control this Mac" = "Consenti al PC di controllare questo Mac";
 "When the PC's pointer crosses its edge towards the Mac, the PC's mouse and keyboard control the Mac. Modifiers follow the mapping above in reverse (Ctrl on the PC is ⌘ by default)." = "Quando il puntatore del PC supera il suo bordo verso il Mac, mouse e tastiera del PC controllano il Mac. I modificatori seguono la corrispondenza qui sopra al contrario (per default il Ctrl del PC è ⌘).";
 "The Mac's own keyboard and mouse always keep working. The emergency shortcut releases everything the PC is holding and refuses the PC until it switches to the Mac again." = "Tastiera e mouse del Mac restano sempre attivi. La scorciatoia di emergenza rilascia tutto ciò che il PC tiene premuto e rifiuta il PC finché non ripassa al Mac.";
+
+/* Matrice delle macchine */
+"Device layout" = "Disposizione dei dispositivi";
+"Follow the device layout from Windows" = "Segui la disposizione di Windows";
+"The edges of the Mac and the machine beyond each one come from the layout set in PowerToys on the PC, which is updated whenever it changes. The Mac connects to every machine in it (up to four, with the same security key)." = "I bordi del Mac e la macchina oltre ciascuno vengono dalla disposizione impostata in PowerToys sul PC, aggiornata a ogni modifica. Il Mac si collega a tutte le macchine che vi compaiono (fino a quattro, con la stessa security key).";
+"Edges of the Mac" = "Bordi del Mac";
+"No other machine next to the Mac." = "Nessun'altra macchina accanto al Mac.";
+"Windows hasn't sent a device layout yet: it does when Mouse Without Borders starts, when the layout changes and when a new machine joins." = "Windows non ha ancora inviato una disposizione: lo fa all'avvio di Mouse Without Borders, quando la disposizione cambia e quando si aggiunge una macchina.";
+"This Mac's name is not in the layout: the position below is used." = "Il nome di questo Mac non è nella disposizione: vale la posizione qui sotto.";
+"Used only when the Mac is missing from the device layout." = "Vale solo quando il Mac non compare nella disposizione dei dispositivi.";
+"Wraps around: the last machine leads back to the first." = "Circolare: dall'ultima macchina si torna alla prima.";
+"No wrap around." = "Non circolare.";
