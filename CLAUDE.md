@@ -169,7 +169,7 @@ gli eventi iniettati. Il PC invia coordinate assolute per default e decide da so
 (mappa inversa di `KeyMap`, Ctrl fittizio di AltGr scartato, flag dei modificatori scritti
 in ogni evento, Bloc Maiusc via IOKit); a `HideMouse`, `ByeBye`, connessione persa, scorciatoia, stop si rilascia tutto.
 
-Matrice da Windows (`docs/matrice.md`, ramo `follow-matrix`): i pacchetti `Matrix` (quattro,
+Matrice da Windows (versione 1.2.0, `docs/matrice.md`): i pacchetti `Matrix` (quattro,
 `Src` = casella 1…4, non il mittente) diventano `MachineMatrix`, salvata sempre in
 `matrix.json` e mostrata nelle impostazioni; con l'opzione `followMatrix` (spenta per
 default) bordi e macchine oltre ciascuno vengono dalla matrice (un `EdgeDetector` per bordo)

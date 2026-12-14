@@ -1,7 +1,6 @@
 # Matrice delle macchine da Windows
 
-Stato: implementata nel ramo `follow-matrix` (14/12), da provare sul campo con due PC e
-la macchina Linux.
+Stato: implementata e provata sul campo (14/12), pubblicata nella versione 1.2.0.
 
 ## 1. Obiettivo
 
@@ -77,7 +76,7 @@ della tastiera è unica per tutte le macchine.
 
 ## 4. Prove di campo
 
-Da fare:
+Eseguite il 14/12 con esito positivo:
 
 1. Con l'opzione spenta, un solo PC: nulla cambia (log "Matrix from Windows" a ogni
    avvio di PowerToys).
