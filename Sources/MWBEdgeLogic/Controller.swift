@@ -30,12 +30,25 @@ public final class Controller {
     public var onMachinesChanged: (([Session.Machine]) -> Void)?
     /// La security key non coincide con quella del PC (thread principale).
     public var onInvalidKey: (() -> Void)?
+    /// Windows ha inviato una matrice diversa da quella salvata (thread principale).
+    public var onMatrixChanged: ((MachineMatrix) -> Void)?
 
     private let settings: Settings
     private let session: Session
     private let log: Log
     private let tap = InputTap()
-    private var detector: EdgeDetector
+    /// Rilevatori dei bordi attivi: quello delle preferenze, oppure quelli che la matrice
+    /// assegna a un'altra macchina (opzione `followMatrix`).
+    private var detectors: [ScreenEdge: EdgeDetector] = [:]
+    /// Con la matrice: la macchina oltre ciascun bordo. Vuoto senza matrice: il bordo delle
+    /// preferenze porta a `targetMachine()`.
+    private var edgeTargets: [ScreenEdge: String] = [:]
+    /// La matrice ricevuta da Windows decide bordi e macchine.
+    private var usesMatrix = false
+    private var matrix: MachineMatrix?
+    private var matrixAssembler: MatrixAssembler
+    /// Bordo da cui si è usciti verso la macchina controllata.
+    private var exitEdge: ScreenEdge
     private var clipboard: ClipboardBridge?
     private var translator: InputTranslator
     private var lockSync: LockSync
@@ -46,8 +59,9 @@ public final class Controller {
     private let userActivity = UserActivity()
     private let injector = MouseInjector()
     private let keyInjector: KeyInjector
-    /// Ritorno al PC in modo relativo: il Mac rileva il bordo e invia `NextMachine`.
-    private var controlledReturn: ControlledReturn
+    /// Ritorno al PC in modo relativo: il Mac rileva il bordo e invia `NextMachine`. Un
+    /// rilevatore per ciascun bordo attivo.
+    private var controlledReturns: [ScreenEdge: ControlledReturn] = [:]
     /// Dopo la scorciatoia di emergenza in stato controllato il Mac rifiuta il mouse del PC
     /// fino al prossimo passaggio esplicito (`MachineSwitched`).
     private var remoteControlRefused = false
@@ -81,8 +95,10 @@ public final class Controller {
         self.settings = settings
         self.session = session
         self.log = log
-        self.detector = settings.makeEdgeDetector()
-        self.controlledReturn = ControlledReturn(detector: settings.makeEdgeDetector())
+        self.exitEdge = settings.edge
+        let matrix = MachineMatrix.load()
+        self.matrix = matrix
+        self.matrixAssembler = MatrixAssembler(current: matrix)
         // Mappa inversa con le stesse impostazioni della direzione Mac → PC.
         self.keyInjector = KeyInjector(keyMap: settings.makeKeyMap(isISOKeyboard: PhysicalKeyboard.isISO))
         self.translator = InputTranslator(keyMap: settings.makeKeyMap(isISOKeyboard: PhysicalKeyboard.isISO),
@@ -92,6 +108,10 @@ public final class Controller {
 
     /// Da chiamare sul thread principale.
     public func start() throws {
+        rebuildEdges()
+        if settings.followMatrix {
+            session.setMatrixHosts(matrix?.machineNames ?? [])
+        }
         session.onPacket = { [weak self] packet in
             DispatchQueue.main.async { self?.received(packet) }
         }
@@ -99,6 +119,7 @@ public final class Controller {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.machineReconnected(machine)
+                self.rebuildEdges()
                 self.onMachinesChanged?(self.session.connectedMachines)
             }
         }
@@ -106,6 +127,7 @@ public final class Controller {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.machineDisconnected(machine)
+                self.rebuildEdges()
                 self.onMachinesChanged?(self.session.connectedMachines)
             }
         }
@@ -214,7 +236,7 @@ public final class Controller {
             let position = LocalCursor.position
             refreshDisplays(force: true)
             exitDisplay = displays.first { $0.contains(position) }
-            enterRemote(fraction: 0.5, from: position, viaHotkey: true)
+            enterRemote(fraction: 0.5, from: position, edge: nil)
         case .remote:
             // Emergenza: il cursore torna dov'era prima di passare al PC.
             returnToLocal(reason: "shortcut \(settings.hotkey.description)", at: exitPosition)
@@ -225,10 +247,18 @@ public final class Controller {
         refreshDisplays(force: false)
         let position = event.location
         let now = ProcessInfo.processInfo.systemUptime
-        guard let fraction = detector.update(position: position,
-                                             deltaX: Double(event.getIntegerValueField(.mouseEventDeltaX)),
-                                             deltaY: Double(event.getIntegerValueField(.mouseEventDeltaY)),
-                                             displays: displays, now: now) else { return }
+        let deltaX = Double(event.getIntegerValueField(.mouseEventDeltaX))
+        let deltaY = Double(event.getIntegerValueField(.mouseEventDeltaY))
+        // Tutti i rilevatori vedono ogni movimento, così ciascuno si riarma da sé.
+        var crossed: (edge: ScreenEdge, fraction: Double)?
+        for edge in ScreenEdge.allCases {
+            guard var detector = detectors[edge] else { continue }
+            let fraction = detector.update(position: position, deltaX: deltaX, deltaY: deltaY,
+                                           displays: displays, now: now)
+            detectors[edge] = detector
+            if crossed == nil, let fraction { crossed = (edge, fraction) }
+        }
+        guard let (edge, fraction) = crossed else { return }
         let display = displays.first { $0.insetBy(dx: -1, dy: -1).contains(position) }
         guard settings.edgeSwitchModifier.isSatisfied(by: event.flags) else { return }
         if settings.disableInFullScreen, let display, FullScreenApp.covers(display) {
@@ -239,7 +269,7 @@ public final class Controller {
             return
         }
         exitDisplay = display
-        enterRemote(fraction: fraction, from: position, viaHotkey: false)
+        enterRemote(fraction: fraction, from: position, edge: edge)
     }
 
     private func refreshDisplays(force: Bool) {
@@ -259,15 +289,70 @@ public final class Controller {
         return machines.first { $0.name.lowercased() == wanted } ?? machines.first
     }
 
-    private func enterRemote(fraction: Double, from position: CGPoint, viaHotkey: Bool) {
+    /// Macchina connessa con quel nome (senza dominio, senza distinzione di maiuscole).
+    private func connectedMachine(named name: String) -> Session.Machine? {
+        session.connectedMachines.first { MachineMatrix.sameMachine($0.name, name) }
+    }
+
+    /// Macchina oltre il bordo: dalla matrice se la si segue, altrimenti il PC configurato.
+    private func machine(beyond edge: ScreenEdge) -> Session.Machine? {
+        guard usesMatrix else { return targetMachine() }
+        return edgeTargets[edge].flatMap(connectedMachine(named:))
+    }
+
+    /// Ricalcola i bordi attivi: all'avvio, quando cambia la matrice e quando una macchina
+    /// si connette o si disconnette (su una riga PowerToys salta le macchine non connesse).
+    private func rebuildEdges() {
+        var targets: [ScreenEdge: String] = [:]
+        var fromMatrix = false
+        if settings.followMatrix, let matrix,
+           let edges = matrix.edges(of: settings.localName, isAvailable: { [session] name in
+               session.connectedMachines.contains { MachineMatrix.sameMachine($0.name, name) }
+           }) {
+            targets = edges
+            fromMatrix = true
+        }
+        let changed = fromMatrix != usesMatrix || targets != edgeTargets || detectors.isEmpty
+        usesMatrix = fromMatrix
+        edgeTargets = targets
+        let active: [ScreenEdge] = fromMatrix ? Array(targets.keys) : [settings.edge]
+        // I rilevatori già attivi tengono il loro stato (spinta in corso, disarmo).
+        detectors = Dictionary(uniqueKeysWithValues: active.map { ($0, detectors[$0] ?? settings.makeEdgeDetector(edge: $0)) })
+        controlledReturns = Dictionary(uniqueKeysWithValues: active.map {
+            ($0, controlledReturns[$0] ?? ControlledReturn(detector: settings.makeEdgeDetector(edge: $0)))
+        })
+        guard changed else { return }
+        if fromMatrix {
+            let description = ScreenEdge.allCases.compactMap { edge in targets[edge].map { "\(edge.rawValue) → \"\($0)\"" } }
+            log.info("Edges from the matrix: \(description.isEmpty ? "no connected neighbour yet" : description.joined(separator: ", "))")
+        } else if settings.followMatrix {
+            log.info(matrix == nil
+                ? "Following the matrix, but Windows has not sent one yet: using the \(settings.edge.rawValue) edge"
+                : "\"\(settings.localName)\" is not in the matrix \(matrix!.summary): using the \(settings.edge.rawValue) edge")
+        }
+    }
+
+    /// Rilevatore per la geometria di un bordo (punti d'ingresso e di ritorno), anche se
+    /// il bordo non è fra quelli attivi.
+    private func geometry(for edge: ScreenEdge) -> EdgeDetector {
+        detectors[edge] ?? settings.makeEdgeDetector(edge: edge)
+    }
+
+    /// - Parameter edge: bordo attraversato; `nil` per la scorciatoia o il menu.
+    private func enterRemote(fraction: Double, from position: CGPoint, edge: ScreenEdge?) {
         // Il mouse fisico del Mac supera il bordo mentre il PC controlla il Mac: il Mac
         // riprende l'iniziativa e il PC, ricevendo il suo mouse, smette di controllare.
         leaveControlled(reason: "the Mac's own mouse crossed the edge")
         guard case .local = state else { return }
-        guard let machine = targetMachine() else {
+        let viaHotkey = edge == nil
+        guard let machine = edge.map(machine(beyond:)) ?? targetMachine() else {
             if viaHotkey { log.info("No PC connected: staying on the Mac") }
             return
         }
+        // Con la scorciatoia il bordo di ritorno è quello verso la macchina, se c'è.
+        exitEdge = edge
+            ?? ScreenEdge.allCases.first { edgeTargets[$0].map { MachineMatrix.sameMachine($0, machine.name) } ?? false }
+            ?? settings.edge
         exitPosition = position
         enteredRemoteAt = ProcessInfo.processInfo.systemUptime
         state = .remote(machine)
@@ -282,7 +367,7 @@ public final class Controller {
         session.refreshClipboardOffer(for: machine.id)
         session.send(Packet(type: .machineSwitched, des: machine.id))
         if !viaHotkey {
-            let entry = detector.entryPoint(fraction: fraction)
+            let entry = geometry(for: exitEdge).entryPoint(fraction: fraction)
             sendMouse(translator.mouseMoveAbsolute(x: entry.x, y: entry.y), to: machine)
         }
         log.info("→ control passed to \"\(machine.name)\" (emergency return: \(settings.hotkey.description))")
@@ -304,8 +389,31 @@ public final class Controller {
         if notifyRemote { session.send(Packet(type: .hideMouse, des: machine.id)) }
 
         LocalCursor.release(at: point)
-        detector.disarm()
+        disarmEdges()
         log.info("← control back on the Mac (\(reason))")
+        onStateChange?(state)
+    }
+
+    private func disarmEdges() {
+        for edge in detectors.keys { detectors[edge]?.disarm() }
+    }
+
+    /// `PrepareToSwitchToMachine` sul controllore: la macchina controllata ha indicato con
+    /// `NextMachine` una terza macchina. Alla vecchia `HideMouse` (rilascia i tasti e
+    /// nasconde il cursore), alla nuova `MachineSwitched` e il cursore nel punto indicato.
+    private func switchRemote(from old: Session.Machine, to new: Session.Machine, x: Int32, y: Int32) {
+        reconnectTimeout?.cancel()
+        reconnectTimeout = nil
+        let released = translator.releaseAll()
+        released.buttons.forEach { sendMouse($0, to: old) }
+        released.keys.forEach { sendKey($0, to: old) }
+        session.send(Packet(type: .hideMouse, des: old.id))
+        state = .remote(new)
+        enteredRemoteAt = ProcessInfo.processInfo.systemUptime
+        session.refreshClipboardOffer(for: new.id)
+        session.send(Packet(type: .machineSwitched, des: new.id))
+        sendMouse(translator.mouseMoveAbsolute(x: x, y: y), to: new)
+        log.info("→ control passed from \"\(old.name)\" to \"\(new.name)\" (NextMachine)")
         onStateChange?(state)
     }
 
@@ -468,17 +576,42 @@ public final class Controller {
             userActivity.declare()
             return
         }
+        if packet.type == .matrix {
+            receivedMatrix(packet)
+            return
+        }
         if handleRemoteControl(packet) { return }
         guard case .remote(let machine) = state, packet.src == machine.id else { return }
         switch packet.type {
         case .nextMachine:
-            // È Windows a decidere il ritorno: il cursore iniettato ha superato il suo
-            // bordo verso il Mac (`MoveToMyNeighbourIfNeeded`). X/Y sono 0…65535.
+            // È la macchina controllata a decidere il passaggio: il cursore iniettato ha
+            // superato un suo bordo (`MoveToMyNeighbourIfNeeded`). `WheelDelta` = macchina
+            // successiva secondo la sua matrice, X/Y = punto d'arrivo 0…65535 sul suo desktop.
             let now = ProcessInfo.processInfo.systemUptime
             guard now - enteredRemoteAt > Controller.bounceGuard else { return }
+            let next = UInt32(bitPattern: packet.mouse.wheelDelta)
+            // 0 = implementazioni che non indicano la macchina: si torna al Mac come prima.
+            if next != 0, next != settings.machineID, next != machine.id {
+                if let target = session.connectedMachines.first(where: { $0.id == next }) {
+                    switchRemote(from: machine, to: target, x: packet.mouse.x, y: packet.mouse.y)
+                    return
+                }
+                if usesMatrix {
+                    // Come PowerToys: senza connessione con la macchina indicata non si passa.
+                    log.info("NextMachine from \"\(machine.name)\" towards machine id \(next), which is not connected to the Mac: staying on \"\(machine.name)\"")
+                    return
+                }
+                // Senza matrice si torna al Mac come nelle versioni precedenti.
+                log.debug("NextMachine from \"\(machine.name)\" towards unknown machine id \(next): back to the Mac")
+            }
             refreshDisplays(force: true)
+            // Con la matrice il bordo d'arrivo si ricava dal punto (la stessa macchina può
+            // stare oltre due bordi); senza, è quello delle preferenze.
+            let edge = usesMatrix ? ScreenEdge.entry(universalX: packet.mouse.x, y: packet.mouse.y) : settings.edge
+            let detector = geometry(for: edge)
             let fraction = detector.returnFraction(x: packet.mouse.x, y: packet.mouse.y)
-            let display = exitDisplay.flatMap { displays.contains($0) ? $0 : nil } ?? detector.outermostDisplay(in: displays)
+            let exit = edge == exitEdge ? exitDisplay.flatMap { displays.contains($0) ? $0 : nil } : nil
+            let display = exit ?? detector.outermostDisplay(in: displays)
             let point = display.map { detector.returnPoint(fraction: fraction, on: $0) } ?? exitPosition
             returnToLocal(reason: "NextMachine from \"\(machine.name)\"", at: point)
         case .byeBye:
@@ -486,6 +619,30 @@ public final class Controller {
         default:
             break
         }
+    }
+
+    // MARK: Matrice
+
+    /// Pacchetti `Matrix` di Windows: la matrice completa arriva con la quarta casella.
+    /// Si salva sempre (le impostazioni la mostrano); bordi e connessioni la seguono solo
+    /// con l'opzione `followMatrix`.
+    private func receivedMatrix(_ packet: Packet) {
+        guard let received = matrixAssembler.receive(packet) else { return }
+        guard received != matrix else {
+            log.debug("Matrix from Windows unchanged: \(received.summary)")
+            return
+        }
+        matrix = received
+        log.info("Matrix from Windows: \(received.summary)")
+        do {
+            try received.save()
+        } catch {
+            log.error("Cannot save the matrix: \(error)")
+        }
+        onMatrixChanged?(received)
+        guard settings.followMatrix else { return }
+        session.setMatrixHosts(received.machineNames)
+        rebuildEdges()
     }
 
     // MARK: Controllo inverso (PC → Mac)
@@ -536,7 +693,7 @@ public final class Controller {
         returnToLocal(reason: "\"\(machine.name)\" took control", at: nil, notifyRemote: false)
         state = .controlled(machine)
         lastDirectInputDeclared = -1_000
-        controlledReturn.reset()
+        for edge in controlledReturns.keys { controlledReturns[edge]?.reset() }
         refreshDisplays(force: true)
         log.info("← \"\(machine.name)\" controls the Mac")
         onStateChange?(state)
@@ -552,7 +709,7 @@ public final class Controller {
         injector.releaseAll()
         if !keys.isEmpty { log.info("Released key(s) held by \"\(machine.name)\": \(keys.joined(separator: ", "))") }
         state = .local
-        detector.disarm()
+        disarmEdges()
         log.info("→ \"\(machine.name)\" no longer controls the Mac (\(reason))")
         onStateChange?(state)
     }
@@ -573,13 +730,24 @@ public final class Controller {
     /// Modo relativo: il cursore del PC spinge oltre il bordo del Mac verso il PC. Il PC
     /// risponde a `NextMachine` riprendendo il proprio cursore e inviando `HideMouse`,
     /// che fa uscire il Mac dallo stato controllato rilasciando tutto.
+    /// Con la matrice il `NextMachine` indica la macchina oltre il bordo attraversato, che
+    /// può essere diversa da chi controlla: è il controllore a passarle il proprio input.
     private func returnToPCIfNeeded(after movement: InjectedMovement, now: TimeInterval) {
-        guard case .controlled(let controller) = state,
-              let fraction = controlledReturn.update(position: movement.position, deltaX: movement.deltaX,
-                                                     deltaY: movement.deltaY, displays: displays, now: now) else { return }
-        let next = targetMachine() ?? controller
-        session.send(controlledReturn.nextMachinePacket(controller: controller.id, next: next.id, fraction: fraction))
-        log.info("→ NextMachine to \"\(controller.name)\": the PC's pointer crossed the \(settings.edge.rawValue) edge")
+        guard case .controlled(let controller) = state else { return }
+        var crossed: (edge: ScreenEdge, fraction: Double)?
+        for edge in ScreenEdge.allCases {
+            guard var detector = controlledReturns[edge] else { continue }
+            let fraction = detector.update(position: movement.position, deltaX: movement.deltaX,
+                                           deltaY: movement.deltaY, displays: displays, now: now)
+            controlledReturns[edge] = detector
+            if crossed == nil, let fraction { crossed = (edge, fraction) }
+        }
+        guard let (edge, fraction) = crossed, let returning = controlledReturns[edge] else { return }
+        let next = usesMatrix ? machine(beyond: edge) : (targetMachine() ?? controller)
+        guard let next else { return }
+        session.send(returning.nextMachinePacket(controller: controller.id, next: next.id, fraction: fraction))
+        let towards = next.id == controller.id ? "" : ", towards \"\(next.name)\""
+        log.info("→ NextMachine to \"\(controller.name)\"\(towards): its pointer crossed the \(edge.rawValue) edge")
     }
 
     /// Se il PC cade mentre si è in stato remoto l'input del Mac è soppresso: si attende
