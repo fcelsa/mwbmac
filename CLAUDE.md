@@ -169,6 +169,14 @@ gli eventi iniettati. Il PC invia coordinate assolute per default e decide da so
 (mappa inversa di `KeyMap`, Ctrl fittizio di AltGr scartato, flag dei modificatori scritti
 in ogni evento, Bloc Maiusc via IOKit); a `HideMouse`, `ByeBye`, connessione persa, scorciatoia, stop si rilascia tutto.
 
+Matrice da Windows (`docs/matrice.md`, ramo `follow-matrix`): i pacchetti `Matrix` (quattro,
+`Src` = casella 1…4, non il mittente) diventano `MachineMatrix`, salvata sempre in
+`matrix.json` e mostrata nelle impostazioni; con l'opzione `followMatrix` (spenta per
+default) bordi e macchine oltre ciascuno vengono dalla matrice (un `EdgeDetector` per bordo)
+e `Session.setMatrixHosts` apre connessioni anche verso le altre macchine. `NextMachine` con
+`WheelDelta` di un'altra macchina connessa fa passare il controllo a quella
+(`switchRemote`), non più al Mac. Il Mac non invia mai la propria matrice.
+
 Mai provare la connessione al PC con una chiave sbagliata: dopo dieci pacchetti non
 validi PowerToys marca `InvalidKeyFound` e smette di aprire connessioni client.
 

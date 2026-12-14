@@ -24,6 +24,9 @@ third-party dependencies.
 - **PC → Mac control** (optional, off by default): the PC's mouse and keyboard drive the
   Mac when its cursor crosses the edge towards the Mac, with the same key mapping in
   reverse. The Mac's own keyboard and mouse keep working.
+- **Device layout from Windows** (optional, off by default): with several PCs or other
+  Mouse Without Borders machines, the Mac follows the layout set in PowerToys, connects to
+  every machine in it and switches between them as Windows does.
 - **Keyboard mapping** for Windows: ⌘ ⌃ ⌥ can each become Ctrl, Win or Alt; right ⌥ as
   AltGr for the Italian layout (`@ # [ ] { }`).
 - **Shared clipboard** in both directions: plain text, RTF, HTML and images (screenshots
@@ -140,6 +143,27 @@ and the menu shows "Controlled by …".
   Mac's keyboard also refuses the PC until it switches to the Mac again.
 - Control continues with the Mac's screen saver or lock screen on.
 
+### Several machines
+
+Turn on **Settings → Screen Edge → Follow the device layout from Windows**. PowerToys sends
+its device layout (up to four machines, one row or two, with or without wrap around) when
+it starts, when the layout changes and when a new machine joins; the Mac shows it in the
+settings, keeps it in `matrix.json` next to `config.json` and follows every change.
+
+- The Mac's edges and the machine beyond each one come from the layout: with two rows the
+  Mac can lead to a machine on the side and to another below or above. Delay, resistance,
+  the active part of the edge and corners still come from the Mac's settings and apply to
+  every edge.
+- The Mac connects to every machine in the layout (by name, then `name.local`), besides
+  the configured PC. All machines need the same security key, and each name must match
+  the one the machine presents itself with.
+- While the Mac controls a machine, the cursor goes on to the next one as Windows decides
+  (`NextMachine`), and comes back to the Mac on the edge it enters from.
+- If the Mac is not in the layout, or Windows hasn't sent one yet, the configured PC and
+  edge are used, as without the option.
+- A machine that answers with another key is no longer tried until the app restarts; the
+  others keep working.
+
 ### Clipboard
 
 Copy on one side, paste on the other. "Share clipboard" must be on in Mouse Without
@@ -207,6 +231,7 @@ command-line tool. The settings window covers all of them.
 | `syncLock` | screen lock synchronized between Mac and PC | `true` |
 | `lockAllShortcut` | "lock all machines" shortcut, same as on the PC | `Win+Ctrl+Alt+L` |
 | `acceptRemoteControl` | the PC's mouse and keyboard can control the Mac | `false` |
+| `followMatrix` | edges and machines come from the device layout sent by Windows | `false` |
 
 ## Logs and troubleshooting
 
@@ -327,6 +352,9 @@ PowerToys. Scritto in Swift, senza dipendenze esterne.
 - **Controllo PC → Mac** (facoltativo, spento per default): mouse e tastiera del PC
   controllano il Mac quando il cursore del PC supera il bordo verso il Mac, con la stessa
   mappatura dei tasti al contrario. Tastiera e mouse del Mac restano attivi.
+- **Disposizione da Windows** (facoltativa, spenta per default): con più PC o altre
+  macchine Mouse Without Borders il Mac segue la disposizione impostata in PowerToys, si
+  collega a tutte le macchine che vi compaiono e passa dall'una all'altra come Windows.
 - **Mappatura della tastiera** per Windows: ⌘ ⌃ ⌥ diventano a scelta Ctrl, Win o Alt;
   ⌥ destro come AltGr per il layout italiano (`@ # [ ] { }`).
 - **Appunti condivisi** nelle due direzioni: testo semplice, RTF, HTML e immagini
@@ -442,6 +470,28 @@ PC controllano il Mac e il menu mostra "Controllato da …".
   se cade la connessione, con la scorciatoia di emergenza e all'arresto dell'app.
   **⌃⌥⌘Esc** sulla tastiera del Mac inoltre rifiuta il PC finché non ripassa al Mac.
 - Il controllo prosegue con salvaschermo o schermata di blocco del Mac attivi.
+
+### Più macchine
+
+Si attiva in **Impostazioni → Bordo dello schermo → Segui la disposizione di Windows**.
+PowerToys invia la disposizione dei dispositivi (fino a quattro macchine, su una riga o
+due, circolare o no) all'avvio, quando la si modifica e quando si aggiunge una macchina;
+il Mac la mostra nelle impostazioni, la conserva in `matrix.json` accanto a `config.json`
+e ne segue ogni modifica.
+
+- I bordi del Mac e la macchina oltre ciascuno vengono dalla disposizione: su due righe
+  il Mac può portare a una macchina di lato e a un'altra sopra o sotto. Ritardo,
+  resistenza, tratto attivo del bordo e angoli restano quelli delle impostazioni del Mac e
+  valgono per tutti i bordi.
+- Il Mac si collega a tutte le macchine della disposizione (per nome, poi `nome.local`),
+  oltre al PC configurato. Tutte devono avere la stessa security key e ciascun nome deve
+  coincidere con quello con cui la macchina si presenta.
+- Mentre il Mac controlla una macchina il cursore prosegue verso la successiva come
+  decide Windows (`NextMachine`) e torna al Mac dal bordo da cui entra.
+- Se il Mac non compare nella disposizione, o Windows non l'ha ancora inviata, valgono il
+  PC e il bordo configurati, come senza l'opzione.
+- Una macchina che risponde con un'altra chiave non viene più cercata fino al riavvio
+  dell'app; le altre continuano a funzionare.
 
 ### Appunti
 
