@@ -96,6 +96,11 @@ public struct Settings: Codable, Equatable, Sendable {
     /// cursore supera il bordo verso il Mac. Spento: i pacchetti di input destinati al Mac
     /// vengono scartati come prima. Vedi docs/controllo-inverso.md.
     public var acceptRemoteControl: Bool
+    /// Segue la matrice delle macchine ricevuta da Windows: i bordi del Mac e le macchine
+    /// oltre ciascuno vengono dalla matrice e il Mac si collega a tutte le macchine che vi
+    /// compaiono. Senza matrice (o se il Mac non vi compare) valgono `remoteHost` ed `edge`.
+    /// Vedi docs/matrice.md.
+    public var followMatrix: Bool
 
     public init() {
         remoteHost = ""
@@ -122,6 +127,7 @@ public struct Settings: Codable, Equatable, Sendable {
         syncLock = true
         lockAllShortcut = LockShortcut.powerToysDefault.description
         acceptRemoteControl = false
+        followMatrix = false
     }
 
     /// Le chiavi assenti nel file prendono il valore predefinito, così le versioni
@@ -154,6 +160,7 @@ public struct Settings: Codable, Equatable, Sendable {
         syncLock = try c.decodeIfPresent(Bool.self, forKey: .syncLock) ?? syncLock
         lockAllShortcut = try c.decodeIfPresent(String.self, forKey: .lockAllShortcut) ?? lockAllShortcut
         acceptRemoteControl = try c.decodeIfPresent(Bool.self, forKey: .acceptRemoteControl) ?? acceptRemoteControl
+        followMatrix = try c.decodeIfPresent(Bool.self, forKey: .followMatrix) ?? followMatrix
     }
 
     public var activeRange: ClosedRange<Double> {
@@ -163,6 +170,12 @@ public struct Settings: Codable, Equatable, Sendable {
     }
 
     public func makeEdgeDetector() -> EdgeDetector {
+        makeEdgeDetector(edge: edge)
+    }
+
+    /// Rilevatore per un bordo qualsiasi, con ritardo, resistenza, porzione attiva e
+    /// angoli delle preferenze (con la matrice i bordi possono essere più d'uno).
+    public func makeEdgeDetector(edge: ScreenEdge) -> EdgeDetector {
         EdgeDetector(edge: edge, delay: Double(max(switchDelayMs, 0)) / 1000,
                      resistance: Double(max(edgeResistancePx, 0)), activeRange: activeRange,
                      cornerSize: blockCorners ? EdgeDetector.defaultCornerSize : 0)
