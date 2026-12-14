@@ -55,6 +55,9 @@ final class PeerConnection {
     /// Connessione uscente verso l'ultimo indirizzo noto del PC invece che verso il nome
     /// configurato (il nome non si risolveva).
     var usesFallbackAddress = false
+    /// Connessione uscente verso una macchina della matrice (non il PC configurato): il
+    /// nome come compare nella matrice.
+    var matrixHost: String?
     let label: String
     private let context: Context
     private let queue: DispatchQueue

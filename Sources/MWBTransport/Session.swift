@@ -83,6 +83,13 @@ public final class Session: @unchecked Sendable {
     /// L'ultimo tentativo uscente verso il nome configurato non è arrivato alla fiducia
     /// (nome non risolto, PC irraggiungibile per nome).
     private var nameAttemptsFailing = false
+    /// Macchine della matrice di Windows verso cui aprire connessioni uscenti, oltre al PC
+    /// configurato (opzione `followMatrix`).
+    private var matrixHosts: [String] = []
+    /// Per ogni macchina della matrice: ultimo tentativo e se il prossimo usa `.local`.
+    private var matrixAttempts: [String: (last: Date, useLocal: Bool)] = [:]
+    /// Macchine della matrice che hanno risposto con un'altra chiave: non si riprova.
+    private var latchedMatrixHosts = Set<String>()
 
     // Appunti
     private var clipboardListener: NWListener?
@@ -252,8 +259,9 @@ public final class Session: @unchecked Sendable {
     }
 
     private func connectIfNeeded() {
+        connectToMatrixHosts()
         guard running, !invalidKeyLatched, let host = configuration.remoteHost, !host.isEmpty else { return }
-        guard !peers.contains(where: { $0.isOutgoing && !$0.isClosed }) else { return }
+        guard !peers.contains(where: { $0.isOutgoing && !$0.isClosed && $0.matrixHost == nil }) else { return }
         guard Date().timeIntervalSince(lastConnectAttempt) >= configuration.reconnectInterval else { return }
         guard let port = NWEndpoint.Port(rawValue: configuration.basePort + 1) else { return }
         lastConnectAttempt = Date()
@@ -266,6 +274,52 @@ public final class Session: @unchecked Sendable {
         log.debug("Connecting to \(host):\(port)…")
         let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: Session.tcpParameters())
         adopt(connection, isOutgoing: true)
+    }
+
+    /// Macchine della matrice ricevuta da Windows a cui collegarsi, oltre al PC configurato.
+    /// Il Mac stesso e il PC configurato vengono esclusi. Sicuro da qualsiasi thread.
+    public func setMatrixHosts(_ names: [String]) {
+        queue.async { [self] in
+            let local = Session.shortName(configuration.localName)
+            let configured = configuration.remoteHost.map(Session.shortName)
+            var hosts: [String] = []
+            for name in names {
+                let short = Session.shortName(name)
+                guard !short.isEmpty, short != local, short != configured,
+                      !hosts.contains(where: { Session.shortName($0) == short }) else { continue }
+                hosts.append(name.trimmingCharacters(in: .whitespaces))
+            }
+            guard hosts != matrixHosts else { return }
+            matrixHosts = hosts
+            log.debug("Matrix machines to connect to: \(hosts.isEmpty ? "none" : hosts.joined(separator: ", "))")
+            connectIfNeeded()
+        }
+    }
+
+    static func shortName(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return (trimmed.split(separator: ".").first.map(String.init) ?? trimmed).lowercased()
+    }
+
+    /// Come `UpdateClientSockets` di PowerToys: una connessione uscente verso ogni macchina
+    /// della matrice non ancora connessa. Il nome si prova così com'è e, alternandolo, con
+    /// `.local` (mDNS), utile per le macchine Linux che il DNS della rete non conosce.
+    private func connectToMatrixHosts() {
+        guard running, !invalidKeyLatched, let port = NWEndpoint.Port(rawValue: configuration.basePort + 1) else { return }
+        let now = Date()
+        for name in matrixHosts where !latchedMatrixHosts.contains(name) {
+            let short = Session.shortName(name)
+            if pool.values.contains(where: { Session.shortName($0.name) == short }) { continue }
+            if peers.contains(where: { $0.matrixHost == name && !$0.isClosed }) { continue }
+            let attempt = matrixAttempts[name] ?? (last: .distantPast, useLocal: false)
+            guard now.timeIntervalSince(attempt.last) >= configuration.reconnectInterval else { continue }
+            let canUseLocal = !name.contains(".") && !Session.isNumeric(name)
+            let host = attempt.useLocal && canUseLocal ? name + ".local" : name
+            matrixAttempts[name] = (last: now, useLocal: canUseLocal && !attempt.useLocal)
+            log.debug("Connecting to \(host):\(port) (matrix machine)…")
+            let connection = NWConnection(host: NWEndpoint.Host(host), port: port, using: Session.tcpParameters())
+            adopt(connection, isOutgoing: true, matrixHost: name)
+        }
     }
 
     /// Il nome configurato è già un indirizzo numerico.
@@ -294,9 +348,11 @@ public final class Session: @unchecked Sendable {
         return parameters
     }
 
-    private func adopt(_ connection: NWConnection, isOutgoing: Bool, usesFallbackAddress: Bool = false) {
+    private func adopt(_ connection: NWConnection, isOutgoing: Bool, usesFallbackAddress: Bool = false,
+                       matrixHost: String? = nil) {
         let peer = PeerConnection(connection: connection, isOutgoing: isOutgoing, context: context, queue: queue)
         peer.usesFallbackAddress = usesFallbackAddress
+        peer.matrixHost = matrixHost
         peer.onTrusted = { [weak self] peer in self?.peerTrusted(peer) }
         peer.onPacket = { [weak self] packet, peer in self?.received(packet, from: peer) }
         peer.onClosed = { [weak self] peer, reason in self?.peerClosed(peer, reason) }
@@ -321,7 +377,11 @@ public final class Session: @unchecked Sendable {
             lastKnownAddress = address
             log.debug("Last known address of \"\(machine.name)\": \(address)")
         }
-        if peer.isOutgoing && !peer.usesFallbackAddress {
+        if let name = peer.matrixHost, let attempt = matrixAttempts[name] {
+            // Si riprova per primo il nome che ha funzionato.
+            matrixAttempts[name] = (last: attempt.last, useLocal: !attempt.useLocal)
+        }
+        if peer.isOutgoing && !peer.usesFallbackAddress && peer.matrixHost == nil {
             nextAttemptUsesAddress = false
             nameAttemptsFailing = false
         }
@@ -340,15 +400,19 @@ public final class Session: @unchecked Sendable {
 
     private func peerClosed(_ peer: PeerConnection, _ reason: PeerConnection.CloseReason) {
         peers.removeAll { $0 === peer }
-        if peer.isOutgoing && !peer.isTrusted && lastKnownAddress != nil {
+        if let name = peer.matrixHost {
+            matrixPeerClosed(peer, name: name, reason)
+        } else if peer.isOutgoing && !peer.isTrusted && lastKnownAddress != nil {
             // Tentativo fallito: il prossimo prova l'altra strada (nome o ultimo indirizzo).
             nextAttemptUsesAddress = !peer.usesFallbackAddress
         }
-        if peer.isOutgoing && !peer.isTrusted && !peer.usesFallbackAddress && !nameAttemptsFailing {
+        if peer.matrixHost == nil, peer.isOutgoing && !peer.isTrusted && !peer.usesFallbackAddress && !nameAttemptsFailing {
             nameAttemptsFailing = true
             refreshSnapshot()
         }
-        if case .invalidKey = reason, peer.usesFallbackAddress {
+        if peer.matrixHost != nil {
+            // Già gestita da `matrixPeerClosed`.
+        } else if case .invalidKey = reason, peer.usesFallbackAddress {
             // All'ultimo indirizzo noto risponde una macchina con un'altra chiave: non è
             // più il PC. Nessun blocco della sessione (non le è stato inviato nulla), solo
             // niente più tentativi verso quell'indirizzo.
@@ -372,6 +436,17 @@ public final class Session: @unchecked Sendable {
             onMachineDisconnected?(machine)
         } else {
             refreshSnapshot()
+        }
+    }
+
+    /// Una macchina della matrice con un'altra chiave non blocca la sessione con le altre:
+    /// solo niente più tentativi verso di lei (non le è stato inviato nulla).
+    private func matrixPeerClosed(_ peer: PeerConnection, name: String, _ reason: PeerConnection.CloseReason) {
+        if case .invalidKey = reason {
+            latchedMatrixHosts.insert(name)
+            log.error("\(peer.label) (\(name), from the matrix): \(reason). Not retrying this machine until restart.")
+        } else {
+            log.debug("\(peer.label) (\(name), from the matrix): \(reason)")
         }
     }
 
